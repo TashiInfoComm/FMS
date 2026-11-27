@@ -47,6 +47,7 @@ export const vehicleFormSchema = z.object({
   registration_expiry: requiredText('Registration expiry'),
   insurance_provider_id: requiredText('Insurance provider'),
   insurance_policy_number: requiredText('Insurance policy number'),
+  insurance_amount: requiredNumberText('Insurance amount'),
   insurance_issued_date: requiredText('Insurance issued date'),
   insurance_expiry: requiredText('Insurance expiry'),
   fitness_certificate_registered_date: requiredText('Fitness certificate registered date'),

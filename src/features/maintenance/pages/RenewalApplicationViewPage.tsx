@@ -17,6 +17,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import {
   fetchRenewalApplication,
+  formatRenewalAmount,
   formatRenewalStatusLabel,
   isInsuranceDocumentType,
   isRenewalAccountantProceedStatus,
@@ -25,9 +26,9 @@ import {
   isRenewalReceiptUploadStatus,
   isRenewalResubmitStatus,
   openRenewalDocumentReceipt,
+  submitRenewalApplication,
   proceedRenewalApplication,
   receiptNameFromObjectKey,
-  resubmitRenewalApplication,
   renewalStatusBadgeClass,
   uploadRenewalApplicationReceipts,
   verifyRenewalApplication,
@@ -105,6 +106,14 @@ function textValue(value: string | null | undefined): string {
   return typeof value === 'string' ? value.trim() : ''
 }
 
+function parseRenewalAmount(value: string): number | null {
+  const trimmed = value.trim()
+  if (!trimmed) return null
+  const amount = Number(trimmed)
+  if (!Number.isFinite(amount) || amount < 0) return null
+  return amount
+}
+
 function ReceiptField({
   item,
   loading = false,
@@ -150,6 +159,7 @@ function DocumentSection({
   receiptLoading = false,
   onOpenReceipt,
   upload,
+  amountInput,
 }: {
   item: RenewalApplicationItem
   index: number
@@ -161,6 +171,10 @@ function DocumentSection({
     fileName: string
     onDocumentNumberChange: (value: string) => void
     onFileChange: (file: File | null) => void
+  }
+  amountInput?: {
+    value: string
+    onChange: (value: string) => void
   }
 }) {
   const title = item.documentTypeName.trim() || `Document ${index + 1}`
@@ -188,6 +202,29 @@ function DocumentSection({
         <DetailField label="Number of Renewal Years" value="1 year" />
         {insurance ? (
           <DetailField label="Company" value={item.company.trim() || '—'} />
+        ) : null}
+        {item.amountPaid != null ? (
+          <DetailField label="Amount" value={formatRenewalAmount(item.amountPaid)} />
+        ) : amountInput ? (
+          <div className="rounded-lg border border-[var(--fms-strokes)] bg-[#f8f8f9] px-4 py-3">
+            <Label
+              htmlFor={`${inputId}-amount`}
+              className="text-sm font-normal text-[var(--fms-text-subheading)]"
+            >
+              Amount
+            </Label>
+            <Input
+              id={`${inputId}-amount`}
+              type="number"
+              min={0}
+              step="0.01"
+              inputMode="decimal"
+              value={amountInput.value}
+              onChange={(event) => amountInput.onChange(event.target.value)}
+              placeholder="Enter amount"
+              className="mt-1 h-9 border-[var(--fms-strokes)] bg-white text-base font-semibold"
+            />
+          </div>
         ) : null}
         {upload ? (
           <>
@@ -315,6 +352,10 @@ export default function RenewalApplicationViewPage() {
 
   const [dialogMode, setDialogMode] = useState<DialogMode | null>(null)
   const [remarks, setRemarks] = useState('')
+  const [amountState, setAmountState] = useState<{
+    applicationId: string
+    amounts: Record<string, string>
+  }>({ applicationId: '', amounts: {} })
   const [draftState, setDraftState] = useState<{
     applicationId: string
     drafts: Record<string, ReceiptDraft>
@@ -342,6 +383,8 @@ export default function RenewalApplicationViewPage() {
   const showResubmit = Boolean(
     application && isRenewalResubmitStatus(application.status) && canActAsDriverOrDesignatedMto,
   )
+  const enteredAmounts =
+    application && amountState.applicationId === application.id ? amountState.amounts : {}
   const receiptDrafts =
     application && draftState.applicationId === application.id ? draftState.drafts : {}
 
@@ -368,7 +411,7 @@ export default function RenewalApplicationViewPage() {
   const actionMutation = useMutation({
     mutationFn: async (mode: DialogMode) => {
       if (mode === 'approve' || mode === 'return') {
-        const action: RenewalVerificationAction = mode === 'approve' ? 'APPROVE' : 'REJECT'
+        const action: RenewalVerificationAction = mode === 'approve' ? 'APPROVE' : 'RETURN'
         return verifyRenewalApplication(applicationId, {
           action,
           verificationRemarks: remarks,
@@ -377,7 +420,21 @@ export default function RenewalApplicationViewPage() {
       if (mode === 'proceed') {
         return proceedRenewalApplication(applicationId, { accountantRemarks: remarks })
       }
-      return resubmitRenewalApplication(applicationId, { submissionRemarks: remarks })
+      const items = application?.items ?? []
+      const amounts = items.flatMap((item) => {
+        if (item.amountPaid != null) return []
+        const amount = parseRenewalAmount(enteredAmounts[item.documentTypeId] ?? '')
+        return amount == null || !item.documentTypeId.trim()
+          ? []
+          : [{ documentTypeId: item.documentTypeId, amount }]
+      })
+      return submitRenewalApplication(applicationId, {
+        selectedDocumentTypeIds: items
+          .map((item) => item.documentTypeId)
+          .filter((id) => id.trim()),
+        submissionRemarks: remarks,
+        amounts,
+      })
     },
     onSuccess: async (_result, mode) => {
       showSuccessToast(DIALOG_COPY[mode].success)
@@ -414,6 +471,7 @@ export default function RenewalApplicationViewPage() {
             documentTypeId: item.documentTypeId,
             newDocumentNumber: draft.documentNumber,
             receiptFile: draft.file as File,
+            amountPaid: item.amountPaid ?? Number.NaN,
           }
         }),
       )
@@ -551,6 +609,23 @@ export default function RenewalApplicationViewPage() {
                             }
                           : undefined
                       }
+                      amountInput={
+                        showResubmit && item.amountPaid == null && item.documentTypeId.trim()
+                          ? {
+                              value: enteredAmounts[item.documentTypeId] ?? '',
+                              onChange: (value) => {
+                                setAmountState((current) => {
+                                  const base =
+                                    current.applicationId === application.id ? current.amounts : {}
+                                  return {
+                                    applicationId: application.id,
+                                    amounts: { ...base, [item.documentTypeId]: value },
+                                  }
+                                })
+                              },
+                            }
+                          : undefined
+                      }
                     />
                   )
                 })
@@ -644,7 +719,20 @@ export default function RenewalApplicationViewPage() {
               }
               disabled={!dialogMode || remarksMissing || actionMutation.isPending}
               onClick={() => {
-                if (dialogMode) actionMutation.mutate(dialogMode)
+                if (!dialogMode) return
+                if (dialogMode === 'resubmit') {
+                  const missingAmount = (application?.items ?? []).some(
+                    (item) =>
+                      item.amountPaid == null &&
+                      item.documentTypeId.trim() &&
+                      parseRenewalAmount(enteredAmounts[item.documentTypeId] ?? '') == null,
+                  )
+                  if (missingAmount) {
+                    showErrorToast('Enter an amount for each document that does not have one yet.')
+                    return
+                  }
+                }
+                actionMutation.mutate(dialogMode)
               }}
             >
               {actionMutation.isPending ? 'Saving…' : dialogCopy?.confirm}

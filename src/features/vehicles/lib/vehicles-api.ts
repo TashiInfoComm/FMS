@@ -37,6 +37,8 @@ export type VehicleListRow = {
   odometer: string
   color: string
   quota_initialized: boolean
+  /** Tracker id from the list payload. Null when the vehicle has no GPS device. */
+  gps_device_imei: string | null
 }
 
 export type VehicleReportRow = {
@@ -176,6 +178,7 @@ export function mapVehicleRecordToListRow(record: ApiRecord): VehicleListRow {
     'quota_initialized',
     'quotaInitialized',
   ])
+  const gpsDeviceImei = pickScalar(flat, ['gps_device_imei', 'gpsDeviceImei'])
   return {
     id,
     color: color || '—',
@@ -185,6 +188,7 @@ export function mapVehicleRecordToListRow(record: ApiRecord): VehicleListRow {
     movement: movement || '—',
     odometer: odometer || '—',
     quota_initialized: quotaInitialized ?? true,
+    gps_device_imei: gpsDeviceImei || null,
   }
 }
 
@@ -339,6 +343,7 @@ export type VehicleUpsertBody = {
   registration_expiry: string
   insurance_provider_id: string
   insurance_policy_number: string
+  insurance_amount: number
   insurance_issued_date: string
   insurance_expiry: string
   fitness_certificate_registered_date: string
@@ -372,6 +377,7 @@ const FORM_KEYS = [
   "registration_expiry",
   "insurance_provider_id",
   "insurance_policy_number",
+  "insurance_amount",
   "insurance_issued_date",
   "insurance_expiry",
   "fitness_certificate_registered_date",
@@ -602,6 +608,10 @@ export function vehicleRecordToFormState(record: ApiRecord): VehicleFormStringSt
       "insurance_policy_number",
       "insurancePolicyNumber",
     ]),
+    insurance_amount: pickNumberAsString(record, [
+      "insurance_amount",
+      "insuranceAmount",
+    ]),
     insurance_issued_date: pickStringFromRecord(record, [
       "insurance_issued_date",
       "insuranceIssuedDate",
@@ -676,6 +686,7 @@ export function vehicleFormStateToPayload(
     registration_expiry: form.registration_expiry.trim(),
     insurance_provider_id: form.insurance_provider_id.trim(),
     insurance_policy_number: form.insurance_policy_number.trim(),
+    insurance_amount: parseFloatField(form.insurance_amount, 0),
     insurance_issued_date: form.insurance_issued_date.trim(),
     insurance_expiry: form.insurance_expiry.trim(),
     fitness_certificate_registered_date: form.fitness_certificate_registered_date.trim(),

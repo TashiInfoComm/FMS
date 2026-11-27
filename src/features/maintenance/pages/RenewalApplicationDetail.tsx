@@ -5,13 +5,16 @@ import { useNavigate, useParams } from 'react-router-dom'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
+import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import {
   fetchRenewalApplication,
+  formatRenewalAmount,
   formatRenewalStatusLabel,
   isSecretariatDesignationType,
   normalizeRenewalStatus,
   RENEWAL_PENDING_DRIVER_STATUS,
+  renewalAllowsAmountEntry,
   renewalStatusBadgeClass,
   submitRenewalApplication,
   type RenewalApplicationItem,
@@ -41,6 +44,14 @@ function applicationDocuments(items: RenewalApplicationItem[]): RenewalApplicati
 
 function documentLabel(item: RenewalApplicationItem): string {
   return item.documentTypeName.trim() || item.documentTypeCode.trim() || 'Document'
+}
+
+function parseEnteredAmount(value: string): number | null {
+  const trimmed = value.trim()
+  if (!trimmed) return null
+  const amount = Number(trimmed)
+  if (!Number.isFinite(amount) || amount < 0) return null
+  return amount
 }
 
 function displayDate(value: string): string {
@@ -75,6 +86,7 @@ export default function RenewalApplicationDetail() {
     canShowDesignatedFuelLogCreate(role, user)
 
   const [remarks, setRemarks] = useState('')
+  const [amounts, setAmounts] = useState<Record<string, string>>({})
   const [seededId, setSeededId] = useState('')
   const [fieldError, setFieldError] = useState('')
 
@@ -97,8 +109,11 @@ export default function RenewalApplicationDetail() {
     [application?.items],
   )
 
+  const allowAmountEntry = renewalAllowsAmountEntry(application?.status ?? '')
+
   if (application && application.id !== seededId) {
     setRemarks('')
+    setAmounts({})
     setFieldError('')
     setSeededId(application.id)
   }
@@ -114,11 +129,21 @@ export default function RenewalApplicationDetail() {
     return labels.join(', ')
   }, [documents])
 
+  const documentsNeedingAmount = documents.filter(
+    (item) => allowAmountEntry && item.amountPaid == null && item.documentTypeId.trim(),
+  )
+
   const submitMutation = useMutation({
     mutationFn: () =>
       submitRenewalApplication(applicationId, {
         selectedDocumentTypeIds: documentTypeIds,
         submissionRemarks: remarks,
+        amounts: documentsNeedingAmount.flatMap((item) => {
+          const amount = parseEnteredAmount(amounts[item.documentTypeId] ?? '')
+          return amount == null
+            ? []
+            : [{ documentTypeId: item.documentTypeId, amount }]
+        }),
       }),
     onSuccess: async () => {
       showSuccessToast('Renewal application submitted.')
@@ -136,6 +161,13 @@ export default function RenewalApplicationDetail() {
     if (!canSubmit || submitMutation.isPending) return
     if (documentTypeIds.length === 0) {
       setFieldError('This application has no documents to submit.')
+      return
+    }
+    const missingAmount = documentsNeedingAmount.some(
+      (item) => parseEnteredAmount(amounts[item.documentTypeId] ?? '') == null,
+    )
+    if (missingAmount) {
+      setFieldError('Enter an amount for each document that does not have one yet.')
       return
     }
     setFieldError('')
@@ -189,30 +221,73 @@ export default function RenewalApplicationDetail() {
                   </p>
                 ) : (
                   <ul className="space-y-2">
-                    {documents.map((item) => (
+                    {documents.map((item) => {
+                      const needsAmount =
+                        allowAmountEntry && item.amountPaid == null && Boolean(item.documentTypeId)
+                      return (
                       <li
                         key={item.documentTypeId}
-                        className="rounded-xl border border-[var(--fms-strokes)] px-4 py-3"
+                        className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--fms-strokes)] px-4 py-3"
                       >
-                        <span className="block text-sm font-semibold text-[var(--fms-text-header)]">
-                          {documentLabel(item)}
-                        </span>
-                        <span className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-xs text-[var(--fms-text-subheading)]">
-                          <span>
-                            Expiry date:{' '}
-                            <span className="font-medium text-[var(--fms-text-header)]">
-                              {displayDate(item.currentExpiryDate)}
-                            </span>
+                        <div className="min-w-0">
+                          <span className="block text-sm font-semibold text-[var(--fms-text-header)]">
+                            {documentLabel(item)}
                           </span>
-                          <span>
-                            Renewal:{' '}
-                            <span className="font-medium text-[var(--fms-text-header)]">
-                              Up to 1 year
+                          <span className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-xs text-[var(--fms-text-subheading)]">
+                            <span>
+                              Expiry date:{' '}
+                              <span className="font-medium text-[var(--fms-text-header)]">
+                                {displayDate(item.currentExpiryDate)}
+                              </span>
                             </span>
+                            <span>
+                              Renewal:{' '}
+                              <span className="font-medium text-[var(--fms-text-header)]">
+                                Up to 1 year
+                              </span>
+                            </span>
+                            {item.amountPaid != null ? (
+                              <span>
+                                Amount:{' '}
+                                <span className="font-medium text-[var(--fms-text-header)]">
+                                  {formatRenewalAmount(item.amountPaid)}
+                                </span>
+                              </span>
+                            ) : null}
                           </span>
-                        </span>
+                        </div>
+                        {needsAmount ? (
+                          <div className="w-full sm:w-40">
+                            <Label
+                              htmlFor={`renewal-amount-${item.documentTypeId}`}
+                              className="text-xs font-normal text-[var(--fms-text-subheading)]"
+                            >
+                              Amount
+                            </Label>
+                            <Input
+                              id={`renewal-amount-${item.documentTypeId}`}
+                              type="number"
+                              min={0}
+                              step="0.01"
+                              inputMode="decimal"
+                              value={amounts[item.documentTypeId] ?? ''}
+                              disabled={!canSubmit}
+                              placeholder="Enter amount"
+                              onChange={(event) => {
+                                const value = event.target.value
+                                setAmounts((current) => ({
+                                  ...current,
+                                  [item.documentTypeId]: value,
+                                }))
+                                setFieldError('')
+                              }}
+                              className="mt-1 h-9 bg-white"
+                            />
+                          </div>
+                        ) : null}
                       </li>
-                    ))}
+                      )
+                    })}
                   </ul>
                 )}
               </div>

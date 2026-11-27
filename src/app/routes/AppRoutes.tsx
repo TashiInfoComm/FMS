@@ -43,6 +43,7 @@ import { AssignVehiclePage } from '@/features/vehicles/pages/AssignVehiclePage'
 import { VehicleFormPage } from '@/features/vehicles/pages/VehicleCreatePage'
 import { VehicleDetailPage } from '@/features/vehicles/pages/VehicleDetailPage'
 import { VehicleAgencyMapping } from '@/features/vehicles/pages/VehicleAgencyMapping'
+import { VehicleFleetMapPage } from '@/features/vehicles/pages/VehicleFleetMapPage'
 import { VehicleManagementPage } from '@/features/vehicles/pages/VehicleManagementPage'
 import TripRequisition from '@/features/trips/pages/TripRequisition'
 import TripRequisitionDetailPage from '@/features/trips/pages/TripRequisitionDetailPage'
@@ -95,6 +96,7 @@ import RenewalApplicationViewPage from '@/features/maintenance/pages/RenewalAppl
 import CreateSecretariatTripRequisition from '@/features/trips/pages/CreateSecretariatTripRequisition'
 import SecretariatRequisitionDetail from '@/features/trips/pages/SecretariatRequisitionDetail'
 import SecretariatTripRequisition from '@/features/trips/pages/SecretariatTripRequisition'
+import VehicleEmissionRenewalAmount from '@/features/master/pages/VehicleEmissionRenewalAmount'
 
 
 export function AppRoutes() {
@@ -162,8 +164,10 @@ export function AppRoutes() {
           />
           <Route path="/master/trip-type" element={<TripTypePage />} />
           <Route path="/master/checklist-items" element={<CheckListItem />} />
+          <Route path="/master/emission-amount" element={<VehicleEmissionRenewalAmount />} />
           {/* Vehicle routes */}
           <Route path="/vehicle/list" element={<VehicleManagementPage />} />
+          <Route path="/vehicle/fleet-map" element={<VehicleFleetMapPage />} />
           <Route path="/vehicle/list/:vehicleId/edit" element={<VehicleFormPage />} />
           <Route
             path="/vehicle/list/:vehicleId/agency-assignments"

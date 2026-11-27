@@ -161,12 +161,12 @@ export function ServicesPartsTable({
                     )}
                   </td>
                   <td className="px-4 py-3 text-right align-top">
-                    {row.servicePartId || !editable
+                    {row.servicePartId || !editable || row.unitPrice > 0
                       ? formatNuAmount(row.unitPrice)
                       : '—'}
                   </td>
                   <td className="px-4 py-3 text-right align-top">
-                    {row.servicePartId || !editable
+                    {row.servicePartId || !editable || row.unitPrice > 0
                       ? formatNuAmount(row.quantity * row.unitPrice)
                       : '—'}
                   </td>

@@ -134,9 +134,6 @@ function LoanRequisitionDetail() {
       if (current && recommendedAgencyRows.some((agency) => agency.id === current)) {
         return current
       }
-      if (recommendedAgencyRows.length === 1) {
-        return recommendedAgencyRows[0].id
-      }
       return ''
     })
   }, [showBorrowingHeadActions, recommendedAgencyRows])
@@ -242,18 +239,25 @@ function LoanRequisitionDetail() {
   })
 
   const borrowingDecisionMutation = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (input: {
+      action: 'approve' | 'reject'
+      lendingAgencyId: string
+      remarks: string
+    }) => {
       if (!loanId?.trim()) throw new Error('Missing loan id')
-      if (borrowingDecisionOpen === 'approve') {
+      if (input.action === 'approve') {
+        if (!input.lendingAgencyId.trim()) {
+          throw new Error('Select a lending agency to approve')
+        }
         return submitBorrowingHeadDecision(loanId, {
           action: 'approve',
-          lending_agency_id: selectedLendingAgencyId,
-          remarks: borrowingDecisionRemarks,
+          lending_agency_id: input.lendingAgencyId,
+          remarks: input.remarks,
         })
       }
       return submitBorrowingHeadDecision(loanId, {
         action: 'reject',
-        remarks: borrowingDecisionRemarks,
+        remarks: input.remarks,
       })
     },
     onSuccess: async () => {
@@ -415,11 +419,24 @@ function LoanRequisitionDetail() {
   }
 
   const confirmBorrowingDecision = () => {
+    if (!borrowingDecisionOpen) return
+    if (!isRecommendedAgencySelected) {
+      showErrorToast(
+        borrowingDecisionOpen === 'approve'
+          ? 'Select one recommended agency to approve.'
+          : 'Select one recommended agency to continue.',
+      )
+      return
+    }
     if (!borrowingDecisionRemarks.trim()) {
       showErrorToast('Remarks are required.')
       return
     }
-    borrowingDecisionMutation.mutate()
+    borrowingDecisionMutation.mutate({
+      action: borrowingDecisionOpen,
+      lendingAgencyId: selectedLendingAgencyId,
+      remarks: borrowingDecisionRemarks,
+    })
   }
 
   const openLendingApproveDialog = () => {
@@ -876,11 +893,11 @@ function LoanRequisitionDetail() {
                                   <td className="px-4 py-3">
                                     <input
                                       type="radio"
-                                      name="recommended-lending-agency"
+                                      name="recommended-lending-agency-desktop"
+                                      value={agency.id}
                                       className="h-4 w-4 accent-[var(--fms-button)]"
                                       checked={checked}
                                       onChange={() => setSelectedLendingAgencyId(agency.id)}
-                                      onClick={(event) => event.stopPropagation()}
                                       aria-label={`Select ${agency.displayName}`}
                                     />
                                   </td>
@@ -909,7 +926,8 @@ function LoanRequisitionDetail() {
                             >
                               <input
                                 type="radio"
-                                name="recommended-lending-agency"
+                                name="recommended-lending-agency-mobile"
+                                value={agency.id}
                                 className="mt-1 h-4 w-4 accent-[var(--fms-button)]"
                                 checked={checked}
                                 onChange={() => setSelectedLendingAgencyId(agency.id)}
@@ -929,6 +947,9 @@ function LoanRequisitionDetail() {
                           disabled={
                             borrowingDecisionMutation.isPending || !isRecommendedAgencySelected
                           }
+                          aria-disabled={
+                            borrowingDecisionMutation.isPending || !isRecommendedAgencySelected
+                          }
                           onClick={openBorrowingRejectDialog}
                         >
                           Reject
@@ -936,6 +957,9 @@ function LoanRequisitionDetail() {
                         <Button
                           type="button"
                           disabled={
+                            borrowingDecisionMutation.isPending || !isRecommendedAgencySelected
+                          }
+                          aria-disabled={
                             borrowingDecisionMutation.isPending || !isRecommendedAgencySelected
                           }
                           onClick={openBorrowingApproveDialog}

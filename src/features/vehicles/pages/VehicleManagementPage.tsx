@@ -1,5 +1,5 @@
 // Lists vehicles from GET `/vehicles` with search; detail opens `/vehicle/list/:vehicleId`.
-import { Plus, RefreshCw, Search, Fuel } from "lucide-react";
+import { Plus, RefreshCw, Search, Fuel, MapPinSearch } from "lucide-react";
 import { type FormEvent, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -19,6 +19,11 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { VehiclePositionDialog } from "@/features/vehicles/components/gps/VehiclePositionDialog";
+import {
+  canViewFleetGpsMap,
+  hasGpsDevice,
+} from "@/features/vehicles/lib/vehicle-gps-api";
 import {
   assignVehicleQuotaInitial,
   fetchVehiclesPage,
@@ -62,6 +67,9 @@ export function VehicleManagementPage() {
   const [assignQuotaVehicle, setAssignQuotaVehicle] =
     useState<VehicleListRow | null>(null);
   const [assignQuotaAmount, setAssignQuotaAmount] = useState("");
+  const [trackedVehicle, setTrackedVehicle] = useState<VehicleListRow | null>(
+    null,
+  );
   const vehiclesQuery = useQuery({
     queryKey: ["vehicles", "list", search, page, pageSize],
     queryFn: () => fetchVehiclesPage(search, page, pageSize),
@@ -174,29 +182,39 @@ export function VehicleManagementPage() {
           title="Vehicle"
           subtitle="Manage vehicle records and configurations"
         />
-        {isSuperAdmin ? (
-          <Button
-            type="button"
-            className="w-full sm:w-auto"
-            disabled={syncMutation.isPending}
-            onClick={() => syncMutation.mutate()}
-          >
-            <RefreshCw
-              className={cn(
-                "mr-1 h-4 w-4",
-                syncMutation.isPending && "animate-spin",
-              )}
-            />
-            {syncMutation.isPending ? "Syncing…" : "Sync Vehicle"}
-          </Button>
-        ) : crud.canCreate ? (
-          <Button asChild className="w-full sm:w-auto">
-            <Link to="/vehicle/add">
-              <Plus className="mr-1 h-4 w-4" />
-              Add New
-            </Link>
-          </Button>
-        ) : null}
+        <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
+          {canViewFleetGpsMap(role) ? (
+            <Button asChild variant="outline" className="w-full sm:w-auto">
+              <Link to="/vehicle/fleet-map">
+                <MapPinSearch className="mr-1 h-4 w-4" />
+                Fleet map
+              </Link>
+            </Button>
+          ) : null}
+          {isSuperAdmin ? (
+            <Button
+              type="button"
+              className="w-full sm:w-auto"
+              disabled={syncMutation.isPending}
+              onClick={() => syncMutation.mutate()}
+            >
+              <RefreshCw
+                className={cn(
+                  "mr-1 h-4 w-4",
+                  syncMutation.isPending && "animate-spin",
+                )}
+              />
+              {syncMutation.isPending ? "Syncing…" : "Sync Vehicle"}
+            </Button>
+          ) : crud.canCreate ? (
+            <Button asChild className="w-full sm:w-auto">
+              <Link to="/vehicle/add">
+                <Plus className="mr-1 h-4 w-4" />
+                Add New
+              </Link>
+            </Button>
+          ) : null}
+        </div>
       </div>
 
       <Card className="rounded-xl border border-[var(--fms-strokes)] bg-white p-2 sm:p-4">
@@ -288,6 +306,7 @@ export function VehicleManagementPage() {
                         );
                       }}
                       onAssignQuota={openAssignQuota}
+                      onLocate={setTrackedVehicle}
                       deleteBusy={deleteMutation.isPending}
                       assignQuotaBusy={assignQuotaMutation.isPending}
                     />
@@ -322,6 +341,7 @@ export function VehicleManagementPage() {
                     );
                   }}
                   onAssignQuota={openAssignQuota}
+                  onLocate={setTrackedVehicle}
                   deleteBusy={deleteMutation.isPending}
                   assignQuotaBusy={assignQuotaMutation.isPending}
                 />
@@ -410,6 +430,10 @@ export function VehicleManagementPage() {
         </DialogContent>
       </Dialog>
 
+      <VehiclePositionDialog
+        vehicle={trackedVehicle}
+        onClose={() => setTrackedVehicle(null)}
+      />
     </section>
   );
 }
@@ -427,6 +451,7 @@ function VehicleMobileCard({
   onAskDelete,
   onAssignAgency,
   onAssignQuota,
+  onLocate,
   deleteBusy,
   assignQuotaBusy,
 }: {
@@ -436,6 +461,7 @@ function VehicleMobileCard({
   onAskDelete: (id: string) => void;
   onAssignAgency: (id: string) => void;
   onAssignQuota: (vehicle: VehicleListRow) => void;
+  onLocate: (vehicle: VehicleListRow) => void;
   deleteBusy: boolean;
   assignQuotaBusy: boolean;
 }) {
@@ -491,6 +517,7 @@ function VehicleMobileCard({
             navigate(`/vehicle/list/${encodeURIComponent(vehicle.id)}`)
           }
         />
+        <LocateVehicleButton vehicle={vehicle} onLocate={onLocate} />
         <EditRowActionButton
           type="button"
           disabled={!crud.canUpdate}
@@ -527,6 +554,7 @@ function VehicleTableRow({
   onAssignAgency,
   onAssignQuota,
   onAssignDriver,
+  onLocate,
   deleteBusy,
   assignQuotaBusy,
 }: {
@@ -537,6 +565,7 @@ function VehicleTableRow({
   onAssignAgency: (id: string) => void;
   onAssignDriver: (id: string) => void;
   onAssignQuota: (vehicle: VehicleListRow) => void;
+  onLocate: (vehicle: VehicleListRow) => void;
   deleteBusy: boolean;
   assignQuotaBusy: boolean;
 }) {
@@ -584,7 +613,6 @@ function VehicleTableRow({
 
       <td className="px-4 py-3">
         <div className={rowActionsContainerClassName}>
-
           <Button
             type="button"
             variant="outline"
@@ -615,6 +643,7 @@ function VehicleTableRow({
               navigate(`/vehicle/list/${encodeURIComponent(vehicle.id)}`)
             }
           />
+          <LocateVehicleButton vehicle={vehicle} onLocate={onLocate} />
           <EditRowActionButton
             type="button"
             disabled={!crud.canUpdate}
@@ -631,5 +660,32 @@ function VehicleTableRow({
         </div>
       </td>
     </tr>
+  );
+}
+
+function LocateVehicleButton({
+  vehicle,
+  onLocate,
+}: {
+  vehicle: VehicleListRow;
+  onLocate: (vehicle: VehicleListRow) => void;
+}) {
+  if (!hasGpsDevice(vehicle.gps_device_imei)) return null;
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="h-8 w-8 cursor-pointer rounded-lg border border-[var(--fms-info-border)] bg-[var(--fms-info-fill)] p-0 text-[var(--fms-info-text)] shadow-none hover:brightness-[0.98] [&_svg]:size-3.5"
+          aria-label={`View location for ${vehicle.registration_number}`}
+          onClick={() => onLocate(vehicle)}
+        >
+          <MapPinSearch aria-hidden />
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent>View location</TooltipContent>
+    </Tooltip>
   );
 }

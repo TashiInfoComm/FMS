@@ -22,7 +22,7 @@ const APPLICANT_FIELDS = [
 const TRIP_FIELDS = [
   'Trip Type',
   'Purpose of Journey',
-  'Preferred Vehicle Type',
+  'Preferred Vehicle Category',
   'Origin',
   'Final Destination',
   'Date of Journey',

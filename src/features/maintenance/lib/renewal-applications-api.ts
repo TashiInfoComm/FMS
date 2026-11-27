@@ -1,5 +1,5 @@
 import type { ApiRecord } from '@/features/user/lib/roles-api'
-import { apiGet, apiGetBlob, apiPost } from '@/services/apiClient'
+import { apiClient, apiGet, apiGetBlob, apiPost } from '@/services/apiClient'
 import { extractMasterList } from '@/shared/lib/organogram-master-lookup'
 import { closeBrowserTab, navigateBrowserTab } from '@/shared/lib/open-in-new-tab'
 
@@ -16,6 +16,8 @@ export type RenewalApplicationItem = {
   documentTypeCode: string
   currentExpiryDate: string
   amount: number | null
+  /** `amount_paid` from the document. `null` until the driver enters it. */
+  amountPaid: number | null
   company: string
   receiptFileName: string
   receiptUrl: string
@@ -43,6 +45,8 @@ export type RenewalApplication = {
 export type SubmitRenewalApplicationInput = {
   selectedDocumentTypeIds: string[]
   submissionRemarks: string
+  /** Included only for documents whose `amount_paid` is still empty. */
+  amounts?: { documentTypeId: string; amount: number }[]
 }
 
 export const RENEWAL_PENDING_DRIVER_STATUS = 'PENDING_DRIVER_RESPONSE'
@@ -295,6 +299,7 @@ function mapRenewalItem(
       'validTill',
     ]),
     amount: pickNumber(record, ['amount', 'renewal_amount', 'renewalAmount', 'fee', 'cost']),
+    amountPaid: pickNumber(record, ['amount_paid', 'amountPaid']),
     company: pickInsuranceCompanyName(record),
     receiptObjectKey: pickScalar(record, ['receipt_object_key', 'receiptObjectKey']),
     receiptFileName:
@@ -614,6 +619,19 @@ export async function fetchRenewalApplication(applicationId: string): Promise<Re
   return application
 }
 
+export function formatRenewalAmount(amount: number): string {
+  const formatted = amount.toLocaleString('en-US', {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 2,
+  })
+  return `Nu. ${formatted}`
+}
+
+export function renewalAllowsAmountEntry(status: string): boolean {
+  const normalized = normalizeRenewalStatus(status)
+  return normalized === RENEWAL_PENDING_DRIVER_STATUS || normalized === 'RETURNED'
+}
+
 /** `POST /maintenance/renewal-applications/{id}/submit` */
 export function submitRenewalApplication(
   applicationId: string,
@@ -628,16 +646,28 @@ export function submitRenewalApplication(
     throw new Error('This application has no documents to submit.')
   }
 
-  return apiPost<unknown, { selected_document_type_ids: string[]; submission_remarks: string }>(
-    `/maintenance/renewal-applications/${encodeURIComponent(trimmed)}/submit`,
+  const amounts = (input.amounts ?? [])
+    .map((entry) => ({
+      amount: entry.amount,
+      document_type_id: entry.documentTypeId.trim(),
+    }))
+    .filter((entry) => entry.document_type_id && Number.isFinite(entry.amount))
+
+  return apiPost<
+    unknown,
     {
-      selected_document_type_ids: selectedDocumentTypeIds,
-      submission_remarks: input.submissionRemarks.trim(),
-    },
-  )
+      amounts?: { amount: number; document_type_id: string }[]
+      selected_document_type_ids: string[]
+      submission_remarks: string
+    }
+  >(`/maintenance/renewal-applications/${encodeURIComponent(trimmed)}/submit`, {
+    ...(amounts.length > 0 ? { amounts } : {}),
+    selected_document_type_ids: selectedDocumentTypeIds,
+    submission_remarks: input.submissionRemarks.trim(),
+  })
 }
 
-export type RenewalVerificationAction = 'APPROVE' | 'REJECT'
+export type RenewalVerificationAction = 'APPROVE' | 'RETURN'
 
 function renewalApplicationActionPath(applicationId: string, action: string): string {
   const trimmed = applicationId.trim()
@@ -670,41 +700,19 @@ export function proceedRenewalApplication(
   )
 }
 
-/** `POST /maintenance/renewal-applications/{id}/resubmit` */
-export function resubmitRenewalApplication(
-  applicationId: string,
-  input: { submissionRemarks: string },
-): Promise<unknown> {
-  return apiPost<unknown, { submission_remarks: string }>(
-    renewalApplicationActionPath(applicationId, 'resubmit'),
-    { submission_remarks: input.submissionRemarks.trim() },
-  )
-}
-
 export type RenewalReceiptUploadDocument = {
   documentTypeId: string
   newDocumentNumber: string
   receiptFile: File
-}
-
-type RenewalReceiptDocumentPayload = {
-  document_type_id: string
-  new_document_number?: string
-  receipt_object_key: string
-}
-
-function renewalReceiptObjectKey(applicationId: string, documentTypeId: string, file: File): string {
-  const safeName = file.name.trim().replace(/[^\w.-]+/g, '_') || 'receipt'
-  const unique =
-    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
-      ? crypto.randomUUID()
-      : String(Date.now())
-  return `renewal-receipts/${applicationId}/${documentTypeId}/${unique}-${safeName}`
+  amountPaid: number
 }
 
 /**
  * `POST /maintenance/renewal-applications/{id}/upload-receipt`
- * `{ documents: [{ document_type_id, receipt_object_key, new_document_number? }] }`
+ * Multipart form:
+ * `data` = JSON `{ documents: [{ document_type_id, new_document_number, amount_paid }] }`
+ * `receipt_files` = one file per document
+ * `receipt_document_type_ids` = the matching document type id, in the same order
  */
 export async function uploadRenewalApplicationReceipts(
   applicationId: string,
@@ -714,23 +722,42 @@ export async function uploadRenewalApplicationReceipts(
   if (!trimmed) throw new Error('Renewal application id is required')
   if (documents.length === 0) throw new Error('Upload a receipt for each document.')
 
-  const prepared: RenewalReceiptDocumentPayload[] = []
-  for (const document of documents) {
+  const prepared = documents.map((document) => {
     const documentTypeId = document.documentTypeId.trim()
     const newDocumentNumber = document.newDocumentNumber.trim()
     if (!documentTypeId) throw new Error('A renewal document is missing its document type.')
     if (!document.receiptFile) throw new Error('Upload a receipt for each document.')
-    prepared.push({
+    if (!Number.isFinite(document.amountPaid) || document.amountPaid < 0) {
+      throw new Error('Each document needs an amount before the receipts can be uploaded.')
+    }
+    return {
       document_type_id: documentTypeId,
-      ...(newDocumentNumber ? { new_document_number: newDocumentNumber } : {}),
-      receipt_object_key: renewalReceiptObjectKey(trimmed, documentTypeId, document.receiptFile),
-    })
+      new_document_number: newDocumentNumber,
+      amount_paid: document.amountPaid,
+      receipt: document.receiptFile,
+    }
+  })
+
+  const form = new FormData()
+  form.append(
+    'data',
+    JSON.stringify({
+      documents: prepared.map((document) => ({
+        document_type_id: document.document_type_id,
+        new_document_number: document.new_document_number,
+        amount_paid: document.amount_paid,
+      })),
+    }),
+  )
+  for (const document of prepared) {
+    form.append('receipt_files', document.receipt, document.receipt.name)
+    form.append('receipt_document_type_ids', document.document_type_id)
   }
 
-  return apiPost<unknown, { documents: RenewalReceiptDocumentPayload[] }>(
-    renewalApplicationActionPath(trimmed, 'upload-receipt'),
-    { documents: prepared },
-  )
+  return apiClient<unknown>(renewalApplicationActionPath(trimmed, 'upload-receipt'), {
+    method: 'POST',
+    body: form,
+  })
 }
 
 function pickReceiptUrlFromPayload(payload: unknown): string {

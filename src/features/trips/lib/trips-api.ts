@@ -3008,7 +3008,7 @@ type CreateTripRequisitionBody = {
   trip_type_id: string
   purpose_id: string
   employee_id: string
-  preferred_vehicle_type_id: string
+  preferred_vehicle_category_id: string
   journey_start_datetime: string
   journey_end_datetime?: string
   trip_duration_days?: number
@@ -3043,7 +3043,7 @@ function buildTripRequisitionFormData(
   appendScalar('trip_type_id', body.trip_type_id)
   appendScalar('purpose_id', body.purpose_id)
   appendScalar('employee_id', body.employee_id)
-  appendScalar('preferred_vehicle_type_id', body.preferred_vehicle_type_id)
+  appendScalar('preferred_vehicle_category_id', body.preferred_vehicle_category_id)
   appendScalar('journey_start_datetime', body.journey_start_datetime)
   appendScalar('journey_end_datetime', body.journey_end_datetime)
   if (body.trip_duration_days != null && body.trip_duration_days > 0) {
@@ -3072,7 +3072,7 @@ function buildCreateTripRequisitionBody(
     trip_type_id: input.tripTypeId,
     purpose_id: input.purposeId,
     employee_id: input.employeeId,
-    preferred_vehicle_type_id: input.preferredVehicleTypeId,
+    preferred_vehicle_category_id: input.preferredVehicleTypeId,
     journey_start_datetime: input.journeyStartDatetime,
     origin: input.origin,
     destination_details: input.destinationDetails,

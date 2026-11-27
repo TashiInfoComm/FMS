@@ -31,6 +31,14 @@ export type WorkOrdersPageResult = {
   serialBase: number
 }
 
+function pickBoolean(record: ApiRecord, keys: string[]): boolean {
+  for (const key of keys) {
+    const value = record[key]
+    if (typeof value === 'boolean') return value
+  }
+  return false
+}
+
 function pickScalar(record: ApiRecord, keys: string[]): string {
   for (const key of keys) {
     const value = record[key]
@@ -481,6 +489,10 @@ export function mapWorkOrderDetail(record: ApiRecord): WorkOrderDetail | null {
     problemReports,
     lineItems,
     estimatedCost: pickEstimatedCost(record),
+    reEscalationPending: pickBoolean(record, [
+      're_escalation_pending',
+      'reEscalationPending',
+    ]),
     maintenanceRequestStatus:
       pickScalar(record, [
         'maintenance_request_status',
@@ -835,10 +847,51 @@ export type UpdateWorkOrderServicePartItem = {
 export type ApproveWorkOrderInput = {
   remarks: string
   services_and_parts: UpdateWorkOrderServicePartItem[]
+  /** Omit `notes` when the approve call only accepts name, quantity, and unit price. */
+  omitNotes?: boolean
 }
 
 export type RejectWorkOrderInput = {
   reason: string
+}
+
+export type SpecificMtoReviewInput = {
+  remarks: string
+  /** Omitted when this MTO does not change the existing services and parts. */
+  services_and_parts?: Array<{ name: string; quantity: number; unit_price: number }>
+}
+
+/** `POST /maintenance/work-orders/{id}/specific-mto-review` */
+export async function reviewWorkOrderAsSpecificMto(
+  workOrderId: string,
+  input: SpecificMtoReviewInput,
+): Promise<unknown> {
+  const trimmedId = workOrderId.trim()
+  if (!trimmedId) throw new Error('Work order id is required')
+  if (!input.remarks.trim()) throw new Error('Remarks are required')
+
+  const services = input.services_and_parts?.filter((item) => item.name.trim()) ?? []
+  return apiClient<unknown>(
+    `/maintenance/work-orders/${encodeURIComponent(trimmedId)}/specific-mto-review`,
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        remarks: input.remarks.trim(),
+        ...(services.length
+          ? {
+              services_and_parts: services.map(({ name, quantity, unit_price }) => ({
+                name,
+                quantity,
+                unit_price,
+              })),
+            }
+          : {}),
+      }),
+      headers: {
+        'Content-Type': 'application/json',
+      },
+    },
+  )
 }
 
 export async function approveWorkOrder(
@@ -856,7 +909,13 @@ export async function approveWorkOrder(
       method: 'POST',
       body: JSON.stringify({
         remarks: input.remarks.trim(),
-        services_and_parts: input.services_and_parts,
+        services_and_parts: input.omitNotes
+          ? input.services_and_parts.map(({ name, quantity, unit_price }) => ({
+              name,
+              quantity,
+              unit_price,
+            }))
+          : input.services_and_parts,
       }),
       headers: {
         'Content-Type': 'application/json',
@@ -961,10 +1020,17 @@ export type AgencyMtoReviewAction = 'return' | 'forward'
 /** `POST /maintenance/work-orders/{id}/agency-mto-review` */
 export async function reviewWorkOrderAsAgencyMto(
   workOrderId: string,
-  input: { action: AgencyMtoReviewAction; remarks: string },
+  input: {
+    action: AgencyMtoReviewAction
+    remarks: string
+    services_and_parts?: Array<{ name: string; quantity: number; unit_price: number }>
+  },
 ): Promise<unknown> {
   const trimmedId = workOrderId.trim()
   if (!trimmedId) throw new Error('Work order id is required')
+  if (input.action === 'forward' && input.services_and_parts && !input.services_and_parts.length) {
+    throw new Error('At least one service/part item is required')
+  }
 
   return apiClient<unknown>(
     `/maintenance/work-orders/${encodeURIComponent(trimmedId)}/agency-mto-review`,
@@ -973,6 +1039,15 @@ export async function reviewWorkOrderAsAgencyMto(
       body: JSON.stringify({
         action: input.action,
         remarks: input.remarks.trim(),
+        ...(input.services_and_parts
+          ? {
+              services_and_parts: input.services_and_parts.map(({ name, quantity, unit_price }) => ({
+                name,
+                quantity,
+                unit_price,
+              })),
+            }
+          : {}),
       }),
       headers: {
         'Content-Type': 'application/json',

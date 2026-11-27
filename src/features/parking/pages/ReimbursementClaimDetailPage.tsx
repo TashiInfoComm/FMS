@@ -547,7 +547,7 @@ export default function ReimbursementClaimDetailPage() {
                   Paid
                 </Button>
               ) : null}
-              {showFinanceReject ? (
+              {/* {showFinanceReject ? (
                 <Button
                   type="button"
                   variant="outline"
@@ -556,7 +556,7 @@ export default function ReimbursementClaimDetailPage() {
                 >
                   Reject
                 </Button>
-              ) : null}
+              ) : null} */}
             </div>
           ) : null}
         </CardContent>

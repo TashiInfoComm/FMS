@@ -396,7 +396,7 @@ function CreateTripRequisition() {
   const validate = (): string | null => {
     if (!tripForm.tripType) return 'Trip type is required.'
     if (!tripForm.purposeOfJourney) return 'Purpose of journey is required.'
-    if (!tripForm.preferredVehicleType) return 'Preferred vehicle type is required.'
+    if (!tripForm.preferredVehicleType) return 'Preferred vehicle category is required.'
     if (!tripForm.journeyStartDatetime) return 'Journey start date and time is required.'
     if (!tripForm.journeyEndDatetime) return 'Journey end date and time is required.'
     if (

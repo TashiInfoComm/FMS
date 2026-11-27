@@ -8,7 +8,7 @@ export function NdiLoginPage() {
   return (
     <main className="flex h-dvh flex-col overflow-hidden bg-[var(--fms-background)] px-4 py-6">
       <section className="mx-auto flex min-h-0 w-full max-w-4xl flex-1 flex-col items-center gap-4">
-        <h1 className="shrink-0 text-center text-lg font-semibold tracking-wide text-[var(--fms-accent-purple)]">
+        <h1 className="w-full shrink-0 text-balance text-center text-sm font-semibold leading-snug tracking-wide text-[var(--fms-accent-purple)] sm:text-lg">
           ROYAL GOVERNMENT OF BHUTAN - In Pursuit of Improving Public Service Delivery
         </h1>
 
@@ -18,6 +18,11 @@ export function NdiLoginPage() {
             heading={
               <>
                 Scan with <span className="text-[var(--fms-ndi-text)]">Bhutan NDI</span> Wallet
+              </>
+            }
+            mobileHeading={
+              <>
+                Login with <span className="text-[var(--fms-ndi-text)]">Bhutan NDI</span> Wallet
               </>
             }
             footer={

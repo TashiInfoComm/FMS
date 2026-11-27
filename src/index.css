@@ -156,3 +156,23 @@
     @apply font-sans;
     }
 }
+
+/* Leaflet draws its own marker chrome. The GPS pin is an SVG, so the default box has to go. */
+.leaflet-div-icon.fms-gps-pin {
+  background: transparent;
+  border: none;
+}
+
+.fms-osm-map.leaflet-container {
+  height: 100%;
+  width: 100%;
+  z-index: 0;
+  background: #e8e6e3;
+  font-family: inherit;
+}
+
+/* Tailwind's image reset sets max-width: 100% and height: auto, which collapses Leaflet tiles. */
+.fms-osm-map.leaflet-container img {
+  max-width: none !important;
+  max-height: none !important;
+}

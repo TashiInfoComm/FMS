@@ -186,12 +186,6 @@ const VEHICLE_FORM_SECTIONS: {
         type: "date",
       },
       {
-        key: "registration_expiry",
-        label: "Registration expiry",
-        placeholder: "",
-        type: "date",
-      },
-      {
         key: "insurance_provider_id",
         label: "Insurance Provider",
         placeholder: "Select Insurance Provider",
@@ -200,6 +194,19 @@ const VEHICLE_FORM_SECTIONS: {
         key: "insurance_policy_number",
         label: "Insurance policy number",
         placeholder: "Policy number",
+      },
+      {
+        key: "insurance_amount",
+        label: "Insurance amount",
+        placeholder: "0.00",
+        type: "number",
+        step: "0.01",
+      },
+      {
+        key: "registration_expiry",
+        label: "Registration expiry",
+        placeholder: "",
+        type: "date",
       },
       {
         key: "insurance_issued_date",

@@ -42,7 +42,9 @@ export function userHandlesDesignatedVehicles(user: unknown): boolean {
   const record = user as Record<string, unknown>
   return (
     isTruthyFlag(record.handles_designated_vehicles) ||
-    isTruthyFlag(record.handles_designated_vehicle)
+    isTruthyFlag(record.handles_designated_vehicle) ||
+    isTruthyFlag(record.handle_designated_vehicles) ||
+    isTruthyFlag(record.handle_designated_vehicle)
   )
 }
 

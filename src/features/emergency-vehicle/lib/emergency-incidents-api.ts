@@ -1356,7 +1356,7 @@ export async function fetchEmergencyAvailableVehicles(
   baseParams.set('vehicle_type_id', typeId)
 
   const firstPayload = await apiGet<unknown>(
-    `/vehicles?page=1&${baseParams.toString()}`,
+    `/vehicles?is_designated=false&page=1&${baseParams.toString()}`,
   )
   const firstRows = extractMasterList(firstPayload)
     .map((record) => mapAvailableVehicle(record))
@@ -1371,7 +1371,7 @@ export async function fetchEmergencyAvailableVehicles(
   const rows = [...paged.rows]
   for (let page = 2; page <= paged.totalPages; page += 1) {
     const payload = await apiGet<unknown>(
-      `/vehicles?page=${page}&${baseParams.toString()}`,
+      `/vehicles?is_designated=false&page=${page}&${baseParams.toString()}`,
     )
     const nextRows = extractMasterList(payload)
       .map((record) => mapAvailableVehicle(record))

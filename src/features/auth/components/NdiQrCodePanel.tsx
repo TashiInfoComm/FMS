@@ -111,15 +111,11 @@ export function NdiQrCodePanel({ intent }: Props) {
           const parsed = parseNdiCheckCallbackResponse(raw);
           if (parsed.kind === "complete") {
             activeCallbackThreadRef.current = null;
-            if (intent === "registration") {
-              navigate("/signup/manual", { state: { ndiPrefill: parsed.person } });
-              return;
-            }
             const auth = parsed.auth;
-            if (!auth?.accessToken) {
-              fail(
-                "NDI sign-in succeeded but no access token was returned. Try password login.",
-              );
+            // One scan covers both outcomes: a session signs the user in, and a
+            // verified identity without a session continues into registration.
+            if (intent === "registration" || !auth?.accessToken) {
+              navigate("/signup/manual", { state: { ndiPrefill: parsed.person } });
               return;
             }
             setAuthSession({
@@ -197,8 +193,8 @@ export function NdiQrCodePanel({ intent }: Props) {
     void refetch();
   };
 
-  return (
-    <div className="rounded-xl border-2 border-[var(--fms-ndi-text)] bg-white p-2">
+  const frame = (
+    <div className="rounded-xl border-[3px] border-[var(--fms-ndi-text)] bg-white p-2">
       {isPending ? (
         <div
           className="flex h-44 w-44 flex-col items-center justify-center rounded-lg bg-[var(--fms-background)]"
@@ -240,32 +236,32 @@ export function NdiQrCodePanel({ intent }: Props) {
           </span>
         </div>
       ) : qrPayload ? (
-        <div className="inline-flex flex-col items-center gap-2">
-          <div className="inline-flex rounded-lg">
-            <QRCode
-              value={qrPayload}
-              size={QR_DISPLAY_SIZE_PX}
-              logoImage={ndiImage}
-              logoWidth={34}
-              logoHeight={34}
-              eyeRadius={4}
-              logoPadding={1}
-              logoPaddingStyle="circle"
-            />
-          </div>
-          {callbackPolling ? (
-            <div
-              className="flex flex-col items-center justify-center gap-2 px-2 text-center"
-              aria-busy="true"
-              aria-live="polite"
-            >
-              <Loader />
-              <span className="text-[10px] font-medium leading-tight text-[var(--fms-text-subheading)]">
-                Waiting for NDI verification…
-              </span>
-            </div>
-          ) : null}
+        <div className="inline-flex rounded-lg">
+          <QRCode
+            value={qrPayload}
+            size={QR_DISPLAY_SIZE_PX}
+            logoImage={ndiImage}
+            logoWidth={36}
+            logoHeight={36}
+            eyeRadius={4}
+            logoPadding={2}
+            logoPaddingStyle="circle"
+          />
         </div>
+      ) : null}
+    </div>
+  );
+
+  return (
+    <div className="flex flex-col items-center gap-2">
+      {frame}
+      {qrPayload && callbackPolling ? (
+        <p
+          className="text-center text-[10px] font-medium leading-tight text-[var(--fms-ndi-instruction)]"
+          aria-live="polite"
+        >
+          Waiting for NDI verification…
+        </p>
       ) : null}
     </div>
   );

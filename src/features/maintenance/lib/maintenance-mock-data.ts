@@ -96,6 +96,8 @@ export type WorkOrderDetail = WorkOrderListItem & {
   lineItems: MaintenanceLineItem[]
   /** `estimated_cost` from the work order. `null` when the API has not set one. */
   estimatedCost: number | null
+  /** `re_escalation_pending` from the work order. */
+  reEscalationPending: boolean
   maintenanceRequestStatus?: string
   vehicleReadyStatus?: string
   lastServiceDate?: string

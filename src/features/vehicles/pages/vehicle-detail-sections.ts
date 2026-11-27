@@ -214,6 +214,10 @@ export const VEHICLE_DETAIL_SECTIONS: readonly VehicleDetailSection[] = [
         label: "Insurance Policy Number",
       },
       {
+        keys: ["insurance_amount", "insuranceAmount"],
+        label: "Insurance Amount",
+      },
+      {
         keys: ["insurance_issued_date", "insuranceIssuedDate"],
         label: "Insurance Issued Date",
       },
@@ -224,54 +228,3 @@ export const VEHICLE_DETAIL_SECTIONS: readonly VehicleDetailSection[] = [
     ],
   },
 ] as const;
-
-const GROUPED_KEY_SET = new Set<string>();
-for (const section of VEHICLE_DETAIL_SECTIONS) {
-  for (const field of section.fields) {
-    for (const k of field.keys) GROUPED_KEY_SET.add(k);
-  }
-}
-/** API envelope and raw ids omitted from "Additional information". */
-for (const k of [
-  "data",
-  "message",
-  "success",
-  "vehicle_status_id",
-  "vehicleStatusId",
-  "vehicle_movement_status_id",
-  "vehicleMovementStatusId",
-  "insurance_provider_id",
-  "insuranceProviderId",
-  "original_agency_id",
-  "originalAgencyId",
-  "original_department_id",
-  "originalDepartmentId",
-  "original_division_id",
-  "originalDivisionId",
-  "original_sub_division_id",
-  "originalSubDivisionId",
-  "original_entity_id",
-  "originalEntityId",
-  "current_agency_id",
-  "currentAgencyId",
-  "current_department_id",
-  "currentDepartmentId",
-  "current_division_id",
-  "currentDivisionId",
-  "current_sub_division_id",
-  "currentSubDivisionId",
-  "current_entity_id",
-  "currentEntityId",
-  "original_assignment",
-  "originalAssignment",
-  "current_assignment",
-  "currentAssignment",
-  "vin",
-  "VIN",
-] as const) {
-  GROUPED_KEY_SET.add(k);
-}
-
-export function isGroupedVehicleDetailKey(key: string): boolean {
-  return GROUPED_KEY_SET.has(key);
-}

@@ -156,6 +156,7 @@ function AssignmentDetailCard({
   status,
   statusLabel,
   fallbackDescription,
+  endDate,
 }: {
   assignment: EmergencyIncidentAssignment
   index: number
@@ -163,6 +164,7 @@ function AssignmentDetailCard({
   status: EmergencyIncidentDetail['status']
   statusLabel: string
   fallbackDescription: string
+  endDate: string
 }) {
   const [mapOpen, setMapOpen] = useState(false)
   const hasCoordinates = assignment.latitude != null && assignment.longitude != null
@@ -215,7 +217,7 @@ function AssignmentDetailCard({
               icon={<CalendarDays className="h-4 w-4" />}
               iconClassName="bg-[#dbeafe] text-[#2563eb]"
               label="End Date and Time"
-              value={formatEmergencyIncidentDateTime(assignment.endDate)}
+              value={formatEmergencyIncidentDateTime(endDate)}
             />
           </div>
 
@@ -416,6 +418,23 @@ function EmergencyBroadcastDetailContent({
             agencies: [],
           } satisfies EmergencyIncidentAssignment,
         ]
+  // PATCH /end-date updates the incident `end_date`. Nested assignment
+  // `end_date` values can stay on the original day, so prefer the incident
+  // end date unless assignments actually have different end dates.
+  const incidentEndDate = detail.endDate.trim()
+  const assignmentEndDates = assignments
+    .map((assignment) => assignment.endDate.trim())
+    .filter(Boolean)
+  const assignmentsShareEndDate =
+    assignmentEndDates.length === 0 ||
+    assignmentEndDates.every((value) => value === assignmentEndDates[0])
+  const displayedEndDate = (assignment: EmergencyIncidentAssignment) => {
+    const assignmentEndDate = assignment.endDate.trim()
+    if (incidentEndDate && (assignmentsShareEndDate || !assignmentEndDate)) {
+      return incidentEndDate
+    }
+    return assignmentEndDate
+  }
 
   return (
     <div className="space-y-5">
@@ -496,6 +515,7 @@ function EmergencyBroadcastDetailContent({
           status={detail.status}
           statusLabel={detail.statusLabel}
           fallbackDescription={detail.description}
+          endDate={displayedEndDate(assignment)}
         />
       ))}
     </div>

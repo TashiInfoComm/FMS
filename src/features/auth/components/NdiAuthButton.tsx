@@ -26,7 +26,7 @@ export function NdiAuthButton({
       disabled={disabled}
       onClick={onClick}
       className={cn(
-        'mx-auto flex h-11 w-full cursor-pointer items-center justify-center gap-2.5 rounded-md border-0 bg-[var(--fms-ndi-button)] px-6 text-sm font-medium text-white shadow-none transition-all hover:-translate-y-0.5 hover:bg-[var(--fms-ndi-button)] hover:shadow-[0_6px_16px_rgba(18,65,67,0.35)]',
+        'mx-auto flex h-11 w-full cursor-pointer items-center justify-center gap-2.5 rounded-md! border-0 bg-[var(--fms-ndi-button)] px-6 text-sm font-medium text-white shadow-none transition-all hover:-translate-y-0.5 hover:bg-[var(--fms-ndi-button)] hover:shadow-[0_6px_16px_rgba(18,65,67,0.35)]',
         className,
       )}
     >

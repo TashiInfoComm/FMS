@@ -42,6 +42,7 @@ import { isSecretariatDesignationType } from '@/features/maintenance/lib/renewal
 import {
   approveWorkOrder,
   assignWorkOrderDriver,
+  reviewWorkOrderAsSpecificMto,
   completeWorkOrder,
   fetchWorkOrderById,
   financeVerifyWorkOrder,
@@ -284,7 +285,7 @@ export default function WorkOrderDetail() {
   const [invoiceFile, setInvoiceFile] = useState<File | null>(null)
   const [assignDriverDialogOpen, setAssignDriverDialogOpen] = useState(false)
   const [selectedDriverId, setSelectedDriverId] = useState('')
-  const [financeDialogMode, setFinanceDialogMode] = useState<'approve' | 'return' | null>(null)
+  const [financeDialogOpen, setFinanceDialogOpen] = useState(false)
   const [financeRemarks, setFinanceRemarks] = useState('')
   const [agencyMtoDialogMode, setAgencyMtoDialogMode] = useState<'forward' | 'return' | null>(
     null,
@@ -343,7 +344,6 @@ export default function WorkOrderDetail() {
     mutationFn: () => {
       const designatedSpecificMto =
         workOrder != null &&
-        workOrder.estimatedCost == null &&
         workOrder.status.trim().toUpperCase().replace(/[\s-]+/g, '_') ===
           'PENDING_SPECIFIC_MTO' &&
         workOrder.designationType.trim().toUpperCase().replace(/[\s-]+/g, '_') ===
@@ -354,13 +354,27 @@ export default function WorkOrderDetail() {
         throw new Error('You do not have permission to approve this work order.')
       }
       const servicesAndParts = lineItems
-        .filter((row) => row.description.trim() !== '')
+        .filter((row) => {
+          const description = row.description.trim()
+          return description !== '' && description !== '—'
+        })
         .map((row) => ({
           name: row.description.trim(),
           unit_price: row.unitPrice,
           quantity: row.quantity,
           notes: (row.notes ?? '').trim(),
         }))
+
+      if (designatedSpecificMto) {
+        return reviewWorkOrderAsSpecificMto(workOrderId, {
+          remarks,
+          services_and_parts: servicesAndParts.map(({ name, quantity, unit_price }) => ({
+            name,
+            quantity,
+            unit_price,
+          })),
+        })
+      }
 
       return approveWorkOrder(workOrderId, {
         remarks,
@@ -380,7 +394,8 @@ export default function WorkOrderDetail() {
       const totalOnSubmit = sumLineItems(lineItems)
       const escalated =
         isMtoRole &&
-        statusOnSubmit === 'PENDING_MTO_APPROVAL' &&
+        (statusOnSubmit === 'PENDING_MTO_APPROVAL' ||
+          statusOnSubmit === 'PENDING_SPECIFIC_MTO') &&
         shouldEscalateWorkOrderMtoApproval({
           maintenanceTypeLabel: displayMaintenanceType,
           maintenanceTypeCode: maintenanceTypeCodeOnSubmit,
@@ -446,23 +461,21 @@ export default function WorkOrderDetail() {
   })
 
   const financeVerifyMutation = useMutation({
-    mutationFn: (action: 'APPROVE' | 'REJECT') => {
+    mutationFn: () => {
       if (!showFinanceVerify) {
         throw new Error('You do not have permission to verify this work order.')
       }
       return financeVerifyWorkOrder(workOrderId, {
-        action,
+        action: 'APPROVE',
         remarks: financeRemarks,
       })
     },
-    onSuccess: (_result, action) => {
-      setFinanceDialogMode(null)
+    onSuccess: () => {
+      setFinanceDialogOpen(false)
       setFinanceRemarks('')
       void queryClient.invalidateQueries({ queryKey: ['maintenance-work-orders'] })
       void queryClient.invalidateQueries({ queryKey: ['maintenance-work-order', workOrderId] })
-      showSuccessToast(
-        action === 'REJECT' ? 'Work order returned.' : 'Work order verified.',
-      )
+      showSuccessToast('Work order verified.')
     },
     onError: (error) => {
       showErrorToast(error, 'Failed to verify work order')
@@ -471,11 +484,47 @@ export default function WorkOrderDetail() {
 
   const agencyMtoReviewMutation = useMutation({
     mutationFn: (action: AgencyMtoReviewAction) => {
-      if (!showMinisterAgencyMtoForward) {
+      if (!showAgencyMtoReviewActions) {
         throw new Error('You do not have permission to review this work order.')
       }
       if (action === 'return' && !agencyMtoRemarks.trim()) {
         throw new Error('Enter remarks before returning this work order.')
+      }
+      if (action === 'forward' && showNonDesignatedAgencyMtoServices) {
+        if (!agencyMtoRemarks.trim()) {
+          throw new Error('Remarks are required.')
+        }
+        const servicesAndParts = lineItems
+          .filter((row) => {
+            const description = row.description.trim()
+            return description !== '' && description !== '—'
+          })
+          .map((row) => ({
+            name: row.description.trim(),
+            unit_price: row.unitPrice,
+            quantity: row.quantity,
+            notes: (row.notes ?? '').trim(),
+          }))
+        const designation = (workOrder?.designationType ?? '')
+          .trim()
+          .toUpperCase()
+          .replace(/[\s-]+/g, '_')
+        if (designation === 'MINISTER') {
+          return reviewWorkOrderAsAgencyMto(workOrderId, {
+            action: 'forward',
+            remarks: agencyMtoRemarks,
+            services_and_parts: servicesAndParts.map(({ name, quantity, unit_price }) => ({
+              name,
+              quantity,
+              unit_price,
+            })),
+          })
+        }
+        return approveWorkOrder(workOrderId, {
+          remarks: agencyMtoRemarks,
+          services_and_parts: servicesAndParts,
+          omitNotes: true,
+        })
       }
       return reviewWorkOrderAsAgencyMto(workOrderId, {
         action,
@@ -628,6 +677,13 @@ export default function WorkOrderDetail() {
   const isFmsMtoRole = roleMatches(apiRoleName, 'fms-mto') || roleMatches(role, 'fms-mto')
   const showMinisterAgencyMtoForward =
     Boolean(workOrder) && isMinisterDesignation && isPendingAgencyMtoReview && isFmsMtoRole
+  const showNonDesignatedAgencyMtoServices =
+    Boolean(workOrder) &&
+    isPendingAgencyMtoReview &&
+    (isMtoRole || isFmsMtoRole) &&
+    !userHandlesDesignatedVehicles(user)
+  const showAgencyMtoReviewActions =
+    showMinisterAgencyMtoForward || showNonDesignatedAgencyMtoServices
   const isPendingSpecificMto = normalizedStatus === 'PENDING_SPECIFIC_MTO'
   const isPendingVerification = normalizedStatus === 'PENDING_VERIFICATION'
   const isPendingFinanceReview = normalizedStatus === 'PENDING_FINANCE_REVIEW'
@@ -666,6 +722,10 @@ export default function WorkOrderDetail() {
     const description = row.description.trim()
     return description !== '' && description !== '—'
   })
+  const hasSavedServiceParts = (workOrder?.lineItems ?? []).some((row) => {
+    const description = row.description.trim()
+    return description !== '' && description !== '—'
+  })
   const specificMtoThresholdAccepted =
     !isMajorType &&
     !shouldEscalateWorkOrderMtoApproval({
@@ -683,24 +743,42 @@ export default function WorkOrderDetail() {
       (isMtoRole || isFmsMtoRole) &&
       !designatedMto,
   )
+  const servicesTableAllowed =
+    (canShowServicesPartsTable ||
+      showSpecificMtoServices ||
+      showNonDesignatedAgencyMtoServices) &&
+    (!showMinisterAgencyMtoForward || showNonDesignatedAgencyMtoServices) &&
+    !hideMinisterSpecificMtoServices
+  const servicesTableEditable =
+    servicesTableAllowed &&
+    (canEditServicesParts || showSpecificMtoServices || showNonDesignatedAgencyMtoServices)
+  const canMutateServiceRows =
+    servicesTableAllowed &&
+    (canAddLineItems || showNonDesignatedAgencyMtoServices)
   const showSpecificMtoDecision =
     showSpecificMtoServices &&
     workOrder?.estimatedCost == null &&
     hasServiceParts &&
     specificMtoThresholdAccepted
+  const specificMtoShouldEscalate =
+    showSpecificMtoServices && !specificMtoThresholdAccepted
+  const showEscalateAction = shouldShowEscalate || specificMtoShouldEscalate
   const canShowApproveButton =
-    showSpecificMtoDecision ||
+    showSpecificMtoServices ||
     (hasServiceParts &&
       showApproveRejectActions &&
       crud.isResolved &&
       crud.canApprove)
+  const hideAgencyRejectWhileReEscalationPending =
+    isAgencyAdminRole && workOrder?.reEscalationPending === true
   const canShowRejectButton =
-    showSpecificMtoDecision ||
-    (showApproveRejectActions &&
-      crud.isResolved &&
-      crud.canReject &&
-      !shouldShowEscalate &&
-      !isMajorType)
+    !hideAgencyRejectWhileReEscalationPending &&
+    (showSpecificMtoDecision ||
+      (showApproveRejectActions &&
+        crud.isResolved &&
+        crud.canReject &&
+        !shouldShowEscalate &&
+        !isMajorType))
   const canShowVerifyButton =
     showVerifyMaintenance && crud.isResolved && crud.hasAction('verify')
   const showServiceRecordDetail = Boolean(
@@ -770,7 +848,7 @@ export default function WorkOrderDetail() {
   }
 
   const openApprovalDialog = () => {
-    if (!hasServiceParts) {
+    if (!showSpecificMtoServices && !hasServiceParts) {
       showErrorToast('Please add at least one service/part before continuing.')
       return
     }
@@ -882,8 +960,9 @@ export default function WorkOrderDetail() {
   }
 
   useEffect(() => {
+    if (showSpecificMtoServices) return
     if (canViewServicesParts && !isDriverRole) ensureInitialLineItem()
-  }, [canViewServicesParts, isDriverRole])
+  }, [canViewServicesParts, isDriverRole, showSpecificMtoServices])
 
   if (!isMainLoading && (detailQuery.isError || !workOrder)) {
     return (
@@ -1062,9 +1141,7 @@ export default function WorkOrderDetail() {
         </CardContent>
       </Card>
 
-      {(canShowServicesPartsTable || showSpecificMtoServices) &&
-      !showMinisterAgencyMtoForward &&
-      !hideMinisterSpecificMtoServices ? (
+      {servicesTableAllowed || hasSavedServiceParts ? (
         <Card className="border border-[var(--fms-strokes)] bg-white">
           <CardContent className="pt-5">
             {isMainLoading ? (
@@ -1078,22 +1155,19 @@ export default function WorkOrderDetail() {
               title="Services & Parts Required"
               items={lineItems}
               total={total}
-              editable={canEditServicesParts || showSpecificMtoServices}
+              editable={servicesTableEditable}
               servicePartOptions={servicePartOptions}
-              onAdd={canAddLineItems || showSpecificMtoServices ? addLineItem : undefined}
-              onItemChange={
-                canEditServicesParts || showSpecificMtoServices ? updateLineItem : undefined
-              }
-              onDelete={
-                canEditServicesParts || showSpecificMtoServices ? removeLineItem : undefined
-              }
+              onAdd={canMutateServiceRows ? addLineItem : undefined}
+              onItemChange={servicesTableEditable ? updateLineItem : undefined}
+              onDelete={canMutateServiceRows ? removeLineItem : undefined}
               isRowLocked={(row) => isApprovedForService && !row.isNew}
               isServicePartLocked={() => restrictLineItemEdits}
               isQuantityLocked={() => restrictLineItemEdits}
               isNotesLocked={() => restrictLineItemEdits}
-              isDeleteHidden={() => restrictLineItemEdits}
+              isDeleteHidden={() => showSpecificMtoServices || restrictLineItemEdits}
             />
-            {((canEditServicesParts && isApprovedForService) || showSpecificMtoServices) &&
+            {canEditServicesParts &&
+            isApprovedForService &&
             lineItems.some((row) => row.isNew) ? (
               <div className="mt-4 flex justify-end">
                 <Button
@@ -1134,13 +1208,20 @@ export default function WorkOrderDetail() {
         </Card>
       ) : null}
 
-      {!isMainLoading && workOrder && showMinisterAgencyMtoForward ? (
+      {!isMainLoading && workOrder && showAgencyMtoReviewActions ? (
         <div className="flex flex-wrap gap-3">
           <Button
             type="button"
             className="bg-[var(--fms-button)] text-white hover:bg-[var(--fms-button-hover)]"
-            disabled={agencyMtoReviewMutation.isPending}
+            disabled={
+              agencyMtoReviewMutation.isPending ||
+              (showNonDesignatedAgencyMtoServices && !hasServiceParts)
+            }
             onClick={() => {
+              if (showNonDesignatedAgencyMtoServices && !hasServiceParts) {
+                showErrorToast('Please add at least one service/part before continuing.')
+                return
+              }
               setAgencyMtoRemarks('')
               setAgencyMtoDialogMode('forward')
             }}
@@ -1170,7 +1251,7 @@ export default function WorkOrderDetail() {
               className="bg-[var(--fms-button)] text-white hover:bg-[var(--fms-button-hover)]"
               onClick={openApprovalDialog}
             >
-              {shouldShowEscalate ? 'Escalate' : 'Approve'}
+              {showEscalateAction ? 'Escalate' : 'Approve'}
             </Button>
           ) : null}
           {canShowRejectButton ? (
@@ -1202,31 +1283,17 @@ export default function WorkOrderDetail() {
       {!isMainLoading && workOrder && (showFinanceVerify || showMarkPaid) ? (
         <div className="flex flex-wrap gap-3">
           {showFinanceVerify ? (
-            <>
-              <Button
-                type="button"
-                className="bg-[var(--fms-button)] text-white hover:bg-[var(--fms-button-hover)]"
-                disabled={financeVerifyMutation.isPending}
+            <Button
+              type="button"
+              className="bg-[var(--fms-button)] text-white hover:bg-[var(--fms-button-hover)]"
+              disabled={financeVerifyMutation.isPending}
                 onClick={() => {
                   setFinanceRemarks('')
-                  setFinanceDialogMode('approve')
+                  setFinanceDialogOpen(true)
                 }}
-              >
-                Verify
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                className="border-[var(--fms-error-border)] text-[var(--fms-error-text)]"
-                disabled={financeVerifyMutation.isPending}
-                onClick={() => {
-                  setFinanceRemarks('')
-                  setFinanceDialogMode('return')
-                }}
-              >
-                Return
-              </Button>
-            </>
+            >
+              Verify
+            </Button>
           ) : null}
           {showMarkPaid ? (
             <Button
@@ -1341,7 +1408,8 @@ export default function WorkOrderDetail() {
           <div className="space-y-2">
             <Label htmlFor="agency-mto-review-remarks">
               Remarks
-              {agencyMtoDialogMode === 'return' ? (
+              {agencyMtoDialogMode === 'return' ||
+              (agencyMtoDialogMode === 'forward' && showNonDesignatedAgencyMtoServices) ? (
                 <span className="text-[var(--fms-delete)]"> *</span>
               ) : null}
             </Label>
@@ -1375,11 +1443,30 @@ export default function WorkOrderDetail() {
               }
               disabled={
                 agencyMtoReviewMutation.isPending ||
-                (agencyMtoDialogMode === 'return' && !agencyMtoRemarks.trim())
+                (agencyMtoDialogMode === 'return' && !agencyMtoRemarks.trim()) ||
+                (agencyMtoDialogMode === 'forward' &&
+                  showNonDesignatedAgencyMtoServices &&
+                  (!agencyMtoRemarks.trim() || !hasServiceParts))
               }
               onClick={() => {
                 if (agencyMtoDialogMode === 'return' && !agencyMtoRemarks.trim()) {
                   showErrorToast('Enter remarks before returning this work order.')
+                  return
+                }
+                if (
+                  agencyMtoDialogMode === 'forward' &&
+                  showNonDesignatedAgencyMtoServices &&
+                  !hasServiceParts
+                ) {
+                  showErrorToast('Please add at least one service/part before continuing.')
+                  return
+                }
+                if (
+                  agencyMtoDialogMode === 'forward' &&
+                  showNonDesignatedAgencyMtoServices &&
+                  !agencyMtoRemarks.trim()
+                ) {
+                  showErrorToast('Remarks are required.')
                   return
                 }
                 agencyMtoReviewMutation.mutate(
@@ -1400,33 +1487,22 @@ export default function WorkOrderDetail() {
       </Dialog>
 
       <Dialog
-        open={financeDialogMode !== null}
+        open={financeDialogOpen}
         onOpenChange={(open) => {
           if (!open && financeVerifyMutation.isPending) return
           if (!open) {
-            setFinanceDialogMode(null)
+            setFinanceDialogOpen(false)
             setFinanceRemarks('')
           }
         }}
       >
         <DialogContent className="max-w-md">
           <DialogHeader>
-            <DialogTitle>
-              {financeDialogMode === 'return' ? 'Return Work Order' : 'Verify Work Order'}
-            </DialogTitle>
-            <DialogDescription>
-              {financeDialogMode === 'return'
-                ? 'Send this work order back with a reason.'
-                : 'Confirm this work order for finance review.'}
-            </DialogDescription>
+            <DialogTitle>Verify Work Order</DialogTitle>
+            <DialogDescription>Confirm this work order for finance review.</DialogDescription>
           </DialogHeader>
           <div className="space-y-2">
-            <Label htmlFor="finance-verify-remarks">
-              Verification remarks
-              {financeDialogMode === 'return' ? (
-                <span className="text-[var(--fms-delete)]"> *</span>
-              ) : null}
-            </Label>
+            <Label htmlFor="finance-verify-remarks">Verification remarks</Label>
             <textarea
               id="finance-verify-remarks"
               value={financeRemarks}
@@ -1442,7 +1518,7 @@ export default function WorkOrderDetail() {
               variant="outline"
               disabled={financeVerifyMutation.isPending}
               onClick={() => {
-                setFinanceDialogMode(null)
+                setFinanceDialogOpen(false)
                 setFinanceRemarks('')
               }}
             >
@@ -1450,32 +1526,13 @@ export default function WorkOrderDetail() {
             </Button>
             <Button
               type="button"
-              className={
-                financeDialogMode === 'return'
-                  ? 'bg-[#c53030] text-white hover:bg-[#b83232]'
-                  : 'bg-[var(--fms-button)] text-white hover:bg-[var(--fms-button-hover)]'
-              }
-              disabled={
-                financeVerifyMutation.isPending ||
-                (financeDialogMode === 'return' && !financeRemarks.trim())
-              }
+              className="bg-[var(--fms-button)] text-white hover:bg-[var(--fms-button-hover)]"
+              disabled={financeVerifyMutation.isPending}
               onClick={() => {
-                if (financeDialogMode === 'return' && !financeRemarks.trim()) {
-                  showErrorToast('Enter remarks before returning this work order.')
-                  return
-                }
-                financeVerifyMutation.mutate(
-                  financeDialogMode === 'return' ? 'REJECT' : 'APPROVE',
-                )
+                financeVerifyMutation.mutate()
               }}
             >
-              {financeVerifyMutation.isPending
-                ? financeDialogMode === 'return'
-                  ? 'Returning…'
-                  : 'Verifying…'
-                : financeDialogMode === 'return'
-                  ? 'Return'
-                  : 'Verify'}
+              {financeVerifyMutation.isPending ? 'Verifying…' : 'Verify'}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -1535,7 +1592,7 @@ export default function WorkOrderDetail() {
         <DialogContent>
           <DialogHeader>
             <DialogTitle>
-              {shouldShowEscalate ? 'Escalate Work Order' : 'Approve Work Order'}
+              {showEscalateAction ? 'Escalate Work Order' : 'Approve Work Order'}
             </DialogTitle>
           </DialogHeader>
           <div className="space-y-2">
@@ -1559,10 +1616,10 @@ export default function WorkOrderDetail() {
               onClick={onSubmitApproval}
             >
               {approveMutation.isPending
-                ? shouldShowEscalate
+                ? showEscalateAction
                   ? 'Escalating…'
                   : 'Approving…'
-                : shouldShowEscalate
+                : showEscalateAction
                   ? 'Escalate'
                   : 'Approve'}
             </Button>

@@ -1,6 +1,4 @@
-import { PlayCircle } from 'lucide-react'
-
-import { Button } from '@/components/ui/button'
+import playIcon from '@/assets/ndi-play.svg?raw'
 
 const NDI_VIDEO_GUIDE_URL = 'https://www.youtube.com/@BhutanNDI'
 
@@ -10,14 +8,17 @@ export function NdiVideoGuideButton() {
   }
 
   return (
-    <Button
+    <button
       type="button"
-      variant="outline"
       onClick={handleOpenVideoGuide}
-      className="group h-9 cursor-pointer rounded-full border-[var(--fms-ndi-text)] bg-transparent px-4 text-[var(--fms-ndi-text)] transition-colors hover:border-[var(--fms-ndi-text)] hover:bg-[var(--fms-ndi-text)] hover:text-white"
+      className="group inline-flex h-9 cursor-pointer items-center rounded-full border-[3px] border-[var(--fms-ndi-text)] bg-transparent px-4 text-sm font-medium text-[var(--fms-ndi-text)] transition-colors hover:bg-[var(--fms-ndi-text)] hover:text-white"
     >
       Watch video guide
-      <PlayCircle className="ml-2 h-5 w-5 text-[var(--fms-ndi-text)] transition-colors group-hover:text-white" />
-    </Button>
+      <span
+        aria-hidden
+        className="ml-2 inline-flex h-4 w-4 [&>svg]:h-full [&>svg]:w-full"
+        dangerouslySetInnerHTML={{ __html: playIcon }}
+      />
+    </button>
   )
 }

@@ -7,7 +7,7 @@ import { notifyRolePreferenceChanged } from "@/shared/lib/realm-role-mapping";
 
 const API_BASE_URL = (
   import.meta.env.VITE_API_URL as string | undefined
-)?.replace(/\/$/, "");
+)?.trim().replace(/\/$/, "");
 
 function getAuthToken() {
   return localStorage.getItem("fms-access-token");
@@ -93,7 +93,7 @@ export async function tryRefreshAccessToken(): Promise<boolean> {
       const refreshToken = getRefreshToken();
       if (!refreshToken) return false;
 
-      const url = resolveUrl("/auth/refresh");
+      const url = resolveApiUrl("/auth/refresh");
       useApiLoadingStore.getState().begin();
       try {
         const response = await fetch(url, {
@@ -177,7 +177,7 @@ async function handleUnauthorized() {
   window.location.replace("/login");
 }
 
-function resolveUrl(path: string) {
+export function resolveApiUrl(path: string) {
   if (/^https?:\/\//.test(path)) return path;
   if (!API_BASE_URL) return path;
   const normalizedPath = path.startsWith("/") ? path : `/${path}`;
@@ -189,6 +189,9 @@ const GLOBAL_API_LOADING_SKIP_SUFFIXES = [
   "/ndi/proof_request",
   "/ndi/login_callback_response",
   "/ndi/check_callback_response",
+  // Live GPS is a long-lived stream. A single vehicle's history is fetched in the map dialog.
+  "/live-positions",
+  "/gps-positions",
 ] as const;
 
 function normalizeRequestPath(path: string): string {
@@ -243,7 +246,7 @@ async function fetchWithAuthHandling<T>(
     headers.set("ngrok-skip-browser-warning", "true");
   }
 
-  const url = resolveUrl(path);
+  const url = resolveApiUrl(path);
   if (import.meta.env.DEV) {
     console.debug("[apiClient] request", {
       url,
@@ -300,7 +303,7 @@ async function fetchBlobWithAuthHandling(
     headers.set("ngrok-skip-browser-warning", "true");
   }
 
-  const url = resolveUrl(path);
+  const url = resolveApiUrl(path);
   const response = await fetch(url, { ...init, headers });
   const contentType = response.headers.get("content-type") ?? "";
 

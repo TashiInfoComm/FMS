@@ -217,7 +217,7 @@ export function LoginPage() {
             </p>
 
             <NdiAuthButton onClick={() => navigate("/login/ndi")}>
-              Login with Bhutan NDI
+              Continue with Bhutan NDI
             </NdiAuthButton>
 
             <div className="flex items-center gap-4 text-sm text-[var(--fms-text-subheading)]">

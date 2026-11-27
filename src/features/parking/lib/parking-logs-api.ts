@@ -469,8 +469,10 @@ function mapDriverVehicleOption(record: ApiRecord): DriverVehicleOption | null {
 
   const details = vehicleInfo ?? record
   const make = pickScalar(details, ['make', 'vehicle_make', 'manufacturer'])
-  const model = pickScalar(details, ['model', 'vehicle_model', 'make_model', 'makeModel'])
-  const year = pickScalar(details, ['year', 'vehicle_year', 'vehicleYear'])
+  const model = pickScalar(details, ['model', 'vehicle_model'])
+  const makeModel =
+    [make, model].filter(Boolean).join(' ').trim() ||
+    pickScalar(details, ['make_model', 'makeModel', 'vehicle_name', 'vehicleName'])
   const registration = pickScalar(details, [
     'registration_number',
     'registrationNumber',
@@ -479,12 +481,13 @@ function mapDriverVehicleOption(record: ApiRecord): DriverVehicleOption | null {
     'vehicle_number',
     'vehicleNumber',
   ])
-  const nameLabel = [make, model, year].filter(Boolean).join(' ').trim()
+  const label =
+    [registration, makeModel].filter(Boolean).join(' · ') || vehicleId
 
   return {
     value: vehicleId,
-    label: nameLabel || registration || vehicleId,
-    description: registration && nameLabel ? registration : undefined,
+    label,
+    description: registration && makeModel ? makeModel : undefined,
   }
 }
 
