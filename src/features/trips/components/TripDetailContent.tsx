@@ -350,12 +350,8 @@ export function TripDetailContent({ trip, mode, backPath }: TripDetailContentPro
     mode === 'request' && crud.isResolved && isPlanned
   const showApproveButton = canReviewPlannedTrip && crud.canApprove
   const showRejectButton = canReviewPlannedTrip && crud.canReject
-  const hasSystemSuggestedAssignment = Boolean(
-    trip.systemSuggestedDriverId || trip.systemSuggestedVehicleId,
-  )
   const showOverrideButton =
     canReviewPlannedTrip &&
-    !hasSystemSuggestedAssignment &&
     (crud.canApprove || crud.canAssign || crud.canUpdate)
   const canApproveTrip = showApproveButton
   const canRejectTrip = showRejectButton
@@ -570,27 +566,35 @@ export function TripDetailContent({ trip, mode, backPath }: TripDetailContentPro
   const displayDriver = hasAssignedDriverData ? trip.assignedDriver : trip.suggestedDriver
   const vehicleCardTitle = hasAssignedVehicleData ? 'Assigned vehicle' : 'Suggested Vehicle'
   const driverCardTitle = hasAssignedDriverData ? 'Assigned Driver' : 'Suggested Driver'
-  const showRequestAssignedVehicle =
-    mode === 'request' && (hasAssignedVehicleData || Boolean(trip.assignedVehicleId))
-  const showRequestAssignedDriver =
-    mode === 'request' && (hasAssignedDriverData || Boolean(trip.assignedDriverId))
+  const showRequestVehicle =
+    mode === 'request' &&
+    (hasAssignedVehicleData ||
+      Boolean(trip.assignedVehicleId) ||
+      hasSuggestedVehicleData ||
+      Boolean(trip.systemSuggestedVehicleId))
+  const showRequestDriver =
+    mode === 'request' &&
+    (hasAssignedDriverData ||
+      Boolean(trip.assignedDriverId) ||
+      hasSuggestedDriverData ||
+      Boolean(trip.systemSuggestedDriverId))
   const showVehicleCard =
     (mode === 'requisition' && (
        hasAssignedVehicleData || Boolean(trip.assignedVehicleId)
       || hasSuggestedVehicleData || Boolean(trip.systemSuggestedVehicleId))) ||
-    showRequestAssignedVehicle
+    showRequestVehicle
   const showDriverCard =
     (mode === 'requisition' && 
       (hasAssignedDriverData || Boolean(trip.assignedDriverId)
       || hasSuggestedDriverData || Boolean(trip.systemSuggestedDriverId))) ||
-    showRequestAssignedDriver
+    showRequestDriver
 
   const showVehicleDriverSection =
     (mode === 'requisition' &&
       (showRequisitionVehicleDriver || hasSuggestedAssignment || showReviewActions)) ||
     showOverrideButton ||
-    showRequestAssignedDriver ||
-    showRequestAssignedVehicle
+    showRequestDriver ||
+    showRequestVehicle
 
   const handleApprove = () => {
     if (!canApproveTrip || approveMutation.isPending) return

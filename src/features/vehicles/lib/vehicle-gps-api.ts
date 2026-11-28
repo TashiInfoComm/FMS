@@ -112,7 +112,7 @@ const TIME_KEYS = [
   'created_at',
   'createdAt',
 ]
-const HEADING_KEYS = ['heading', 'course', 'bearing', 'direction']
+const HEADING_KEYS = ['heading', 'course', 'bearing', 'direction', 'angle']
 
 export function canViewFleetGpsMap(role: string): boolean {
   return (FLEET_GPS_ROLES as readonly string[]).includes(role.trim().toLowerCase())
@@ -385,6 +385,19 @@ function readLatLng(record: ApiRecord): { latitude: number; longitude: number } 
   if (latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) return null
   if (latitude === 0 && longitude === 0) return null
   return { latitude, longitude }
+}
+
+/** One GPS fix from a vehicle `last_position` object or a live-stream record. */
+export function readGpsPosition(value: unknown): VehicleGpsPosition | null {
+  if (Array.isArray(value)) {
+    for (let index = value.length - 1; index >= 0; index -= 1) {
+      const position = readGpsPosition(value[index])
+      if (position) return position
+    }
+    return null
+  }
+  if (!isRecord(value)) return null
+  return positionFromRecord(value)
 }
 
 function positionFromRecord(record: ApiRecord): VehicleGpsPosition | null {

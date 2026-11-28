@@ -31,11 +31,15 @@ import { fetchVehicles, type VehicleListRow } from '@/features/vehicles/lib/vehi
 import { cn } from '@/lib/utils'
 import { useAccessControl } from '@/shared/hooks/useAccessControl'
 
+type PositionSource = 'live' | 'last-known'
+
 type FleetEntry = {
   id: string
   registrationNumber: string
   makeModel: string
   latest: VehicleGpsPosition | null
+  /** `last-known` is the vehicle list fix, used until that vehicle appears on the live stream. */
+  source: PositionSource | null
 }
 
 /**
@@ -101,23 +105,26 @@ export function FleetPositionMap() {
     )
   }
 
-  const reportingCount = plotted.length
-  const awaitingLiveData =
-    reportingCount === 0 && !live.hasReceivedData && live.status !== 'error'
+  const liveCount = plotted.filter(({ entry }) => entry.source === 'live').length
+  const lastKnownCount = plotted.filter(({ entry }) => entry.source === 'last-known').length
+  const streamPending = !live.hasReceivedData && live.status !== 'error'
+  const showingLastKnown = lastKnownCount > 0 && liveCount === 0
   const statusLabel =
-    live.status === 'connecting'
-      ? reportingCount > 0
+    live.status === 'error'
+      ? (live.error ?? 'Live connection failed')
+      : live.status === 'connecting' && liveCount > 0
         ? 'Reconnecting…'
-        : 'Fetching live positions…'
-      : live.status === 'error'
-        ? (live.error ?? 'Live connection failed')
-      : awaitingLiveData
-        ? 'Fetching live positions…'
-      : live.status === 'live'
-        ? reportingCount > 0
-          ? `${reportingCount} ${reportingCount === 1 ? 'vehicle' : 'vehicles'} live`
-          : 'Live · waiting for positions'
-        : `${reportingCount} ${reportingCount === 1 ? 'vehicle' : 'vehicles'} live`
+        : streamPending && showingLastKnown
+          ? 'Showing last known positions'
+          : streamPending
+            ? 'Fetching live positions…'
+            : liveCount > 0
+              ? `${liveCount} ${liveCount === 1 ? 'vehicle' : 'vehicles'} live`
+              : showingLastKnown
+                ? 'Showing last known positions'
+                : live.status === 'live'
+                  ? 'Live · waiting for positions'
+                  : 'No live positions yet'
 
   return (
     <div className="space-y-3">
@@ -130,7 +137,7 @@ export function FleetPositionMap() {
               : 'text-[var(--fms-text-subheading)]',
           )}
         >
-          {awaitingLiveData ? <Spinner className="size-3.5" /> : null}
+          {streamPending ? <Spinner className="size-3.5" /> : null}
           {statusLabel}
         </p>
         {live.status === 'error' ? (
@@ -157,7 +164,7 @@ export function FleetPositionMap() {
           <ul className="min-h-0 flex-1 overflow-y-auto">
             {filtered.length === 0 ? (
               <li className="px-3 py-4 text-sm text-[var(--fms-text-subheading)]">
-                {awaitingLiveData ? (
+                {vehiclesQuery.isLoading || (streamPending && !vehiclesQuery.isSuccess) ? (
                   <span className="inline-flex items-center gap-2">
                     <Spinner className="size-3.5" />
                     Fetching live positions…
@@ -193,8 +200,10 @@ export function FleetPositionMap() {
                       ) : null}
                       <span className="text-xs text-[var(--fms-text-subheading)]">
                         {entry.latest
-                          ? formatGpsDateTime(entry.latest.recordedAt)
-                          : awaitingLiveData
+                          ? entry.source === 'last-known'
+                            ? `Last known · ${formatGpsDateTime(entry.latest.recordedAt)}`
+                            : formatGpsDateTime(entry.latest.recordedAt)
+                          : streamPending
                             ? 'Fetching position…'
                             : 'Waiting for position'}
                       </span>
@@ -236,6 +245,7 @@ export function FleetPositionMap() {
                       <div className="space-y-0.5 text-[13px] leading-snug text-neutral-900">
                         <p className="font-semibold">{entry.registrationNumber}</p>
                         <p>{entry.makeModel}</p>
+                        {entry.source === 'last-known' ? <p>Last known position</p> : null}
                         <p>{formatGpsDateTime(latest.recordedAt)}</p>
                         <p>{formatGpsCoordinates(latest)}</p>
                         {formatGpsIgnition(latest.ignition) ? (
@@ -265,11 +275,13 @@ function mergeFleetEntries(
 
   for (const vehicle of vehicles) {
     if (!hasGpsDevice(vehicle.gps_device_imei)) continue
+    const lastKnown = vehicle.last_position
     rows.set(vehicle.id, {
       id: vehicle.id,
       registrationNumber: vehicle.registration_number,
       makeModel: vehicle.makeModel,
-      latest: null,
+      latest: lastKnown,
+      source: lastKnown ? 'last-known' : null,
     })
     if (vehicle.gps_device_imei) idByImei.set(vehicle.gps_device_imei, vehicle.id)
   }
@@ -287,6 +299,7 @@ function mergeFleetEntries(
         ...row,
         registrationNumber: row.registrationNumber || fix.registrationNumber || row.id,
         latest: fix.position,
+        source: 'live',
       })
       continue
     }
@@ -295,6 +308,7 @@ function mergeFleetEntries(
       registrationNumber: fix.registrationNumber || fix.vehicleId,
       makeModel: fix.imei ? `GPS ${fix.imei}` : 'Live vehicle',
       latest: fix.position,
+      source: 'live',
     })
   }
 

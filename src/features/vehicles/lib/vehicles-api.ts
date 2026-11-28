@@ -4,6 +4,7 @@ import {
   type MasterOption,
   type VehicleCreateMasterLists,
 } from '@/features/vehicles/lib/vehicle-create-master-data'
+import { readGpsPosition, type VehicleGpsPosition } from '@/features/vehicles/lib/vehicle-gps-api'
 import { pickVehicleAssignmentNames } from '@/features/vehicles/lib/vehicle-organogram-display'
 import { apiClient, apiGet, apiPost, apiPut } from '@/services/apiClient'
 import { isUuidLike } from '@/shared/lib/organogram-master-lookup'
@@ -39,6 +40,8 @@ export type VehicleListRow = {
   quota_initialized: boolean
   /** Tracker id from the list payload. Null when the vehicle has no GPS device. */
   gps_device_imei: string | null
+  /** Last stored fix on the vehicle list. Shown until a live position arrives. */
+  last_position: VehicleGpsPosition | null
 }
 
 export type VehicleReportRow = {
@@ -179,6 +182,9 @@ export function mapVehicleRecordToListRow(record: ApiRecord): VehicleListRow {
     'quotaInitialized',
   ])
   const gpsDeviceImei = pickScalar(flat, ['gps_device_imei', 'gpsDeviceImei'])
+  const lastPosition = readGpsPosition(
+    flat.last_position ?? flat.lastPosition ?? flat.latest_position ?? flat.latestPosition,
+  )
   return {
     id,
     color: color || '—',
@@ -189,6 +195,7 @@ export function mapVehicleRecordToListRow(record: ApiRecord): VehicleListRow {
     odometer: odometer || '—',
     quota_initialized: quotaInitialized ?? true,
     gps_device_imei: gpsDeviceImei || null,
+    last_position: lastPosition,
   }
 }
 
