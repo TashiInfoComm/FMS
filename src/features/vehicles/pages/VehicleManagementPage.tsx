@@ -19,6 +19,11 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { ReportOrgFilters } from "@/features/reports/components/ReportCommonFilters";
+import {
+  EMPTY_REPORT_ORG_FILTER,
+  type ReportOrgFilterValues,
+} from "@/features/reports/lib/report-common-filters";
 import { VehiclePositionDialog } from "@/features/vehicles/components/gps/VehiclePositionDialog";
 import {
   canViewFleetGpsMap,
@@ -47,13 +52,22 @@ import {
   rowActionsContainerClassName,
 } from "@/shared/components/TableRowActionButtons";
 import { useAccessControl } from "@/shared/hooks/useAccessControl";
+import { roleMatches } from "@/shared/lib/designated-mto-access";
 import { useRouteCrudPermissions } from "@/shared/hooks/useRouteCrudPermissions";
 import { showErrorToast, showSuccessToast } from "@/shared/lib/toast";
 
 export function VehicleManagementPage() {
   const crud = useRouteCrudPermissions("/vehicle/list");
-  const { role } = useAccessControl();
+  const { role, apiRoleName } = useAccessControl();
   const isSuperAdmin = role === "fms-super-admin";
+  const canFilterVehiclesByOrg =
+    roleMatches(role, "fms-super-admin") ||
+    roleMatches(apiRoleName, "fms-super-admin") ||
+    roleMatches(role, "fms-highest-admin") ||
+    roleMatches(apiRoleName, "fms-highest-admin");
+  const [org, setOrg] = useState<ReportOrgFilterValues>({
+    ...EMPTY_REPORT_ORG_FILTER,
+  });
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const [search, setSearch] = useState("");
@@ -71,8 +85,31 @@ export function VehicleManagementPage() {
     null,
   );
   const vehiclesQuery = useQuery({
-    queryKey: ["vehicles", "list", search, page, pageSize],
-    queryFn: () => fetchVehiclesPage(search, page, pageSize),
+    queryKey: [
+      "vehicles",
+      "list",
+      search,
+      page,
+      pageSize,
+      canFilterVehiclesByOrg ? org.agencyId : "",
+      canFilterVehiclesByOrg ? org.departmentId : "",
+      canFilterVehiclesByOrg ? org.divisionId : "",
+      canFilterVehiclesByOrg ? org.subDivisionId : "",
+    ],
+    queryFn: () =>
+      fetchVehiclesPage(
+        search,
+        page,
+        pageSize,
+        canFilterVehiclesByOrg
+          ? {
+              agencyId: org.agencyId,
+              departmentId: org.departmentId,
+              divisionId: org.divisionId,
+              subDivisionId: org.subDivisionId,
+            }
+          : undefined,
+      ),
     enabled: crud.isResolved && crud.canRead,
     staleTime: 30_000,
   });
@@ -169,6 +206,8 @@ export function VehicleManagementPage() {
     });
   };
 
+  const listLoading = crud.canRead && vehiclesQuery.isPending;
+
   const listError = vehiclesQuery.isError
     ? vehiclesQuery.error instanceof Error
       ? vehiclesQuery.error.message
@@ -219,6 +258,15 @@ export function VehicleManagementPage() {
 
       <Card className="rounded-xl border border-[var(--fms-strokes)] bg-white p-2 sm:p-4">
         <CardContent className="space-y-4 p-0">
+          {crud.canRead && canFilterVehiclesByOrg ? (
+            <ReportOrgFilters
+              org={org}
+              onOrgChange={(next) => {
+                setOrg((current) => ({ ...current, ...next }));
+                setPage(1);
+              }}
+            />
+          ) : null}
           <div className="flex justify-end">
             <div className="relative w-full max-w-sm">
               <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-[var(--fms-text-subheading)]" />
@@ -269,7 +317,7 @@ export function VehicleManagementPage() {
                       You do not have permission to view this data.
                     </td>
                   </tr>
-                ) : vehiclesQuery.isLoading ? (
+                ) : listLoading ? (
                   <tr className="border-t border-[var(--fms-strokes)]">
                     <td
                       colSpan={7}
@@ -321,7 +369,7 @@ export function VehicleManagementPage() {
               <ListPanelMessage>
                 You do not have permission to view this data.
               </ListPanelMessage>
-            ) : vehiclesQuery.isLoading ? (
+            ) : listLoading ? (
               <ListPanelMessage>Loading vehicles…</ListPanelMessage>
             ) : listError ? (
               <ListPanelMessage tone="error">{listError}</ListPanelMessage>

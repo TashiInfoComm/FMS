@@ -262,19 +262,47 @@ export type VehiclesListPageResult = {
   effectivePageSize: number
 }
 
-function vehiclesListPath(search: string, page: number, pageSize: number) {
-  let path = `/vehicles?page=${page}&page_size=${pageSize}`
+/** Optional organogram query on `GET /vehicles`. */
+export type VehicleListOrgQuery = {
+  agencyId?: string
+  departmentId?: string
+  divisionId?: string
+  subDivisionId?: string
+}
+
+function appendVehicleListOrgQuery(params: URLSearchParams, org?: VehicleListOrgQuery) {
+  const agencyId = org?.agencyId?.trim() ?? ''
+  const departmentId = org?.departmentId?.trim() ?? ''
+  const divisionId = org?.divisionId?.trim() ?? ''
+  const subDivisionId = org?.subDivisionId?.trim() ?? ''
+  if (agencyId) params.set('agency_id', agencyId)
+  if (departmentId) params.set('department_id', departmentId)
+  if (divisionId) params.set('division_id', divisionId)
+  if (subDivisionId) params.set('sub_division_id', subDivisionId)
+}
+
+function vehiclesListPath(
+  search: string,
+  page: number,
+  pageSize: number,
+  org?: VehicleListOrgQuery,
+) {
+  const params = new URLSearchParams()
+  params.set('page', String(page))
+  params.set('page_size', String(pageSize))
   const q = search.trim()
-  if (q) path += `&search=${encodeURIComponent(q)}`
-  return path
+  if (q) params.set('search', q)
+  appendVehicleListOrgQuery(params, org)
+  return `/vehicles?${params.toString()}`
 }
 
 export async function fetchVehiclesPage(
   search: string,
   page: number,
   pageSize: number,
+  org?: VehicleListOrgQuery,
 ): Promise<VehiclesListPageResult> {
-  const payload = await apiGet<unknown>(vehiclesListPath(search, page, pageSize))
+  const payload = await apiGet<unknown>(vehiclesListPath(search, page, pageSize, org))
   const records = extractVehicleList(payload)
   const rows = records
     .map((record) => mapVehicleRecordToListRow(record))
