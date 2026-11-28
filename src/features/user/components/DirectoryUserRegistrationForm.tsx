@@ -319,10 +319,8 @@ export function DirectoryUserRegistrationForm({
   })
 
   useEffect(() => {
-    if (profile) {
-      const s = suggestedUsername(profile)
-      setUsername((prev) => (prev.trim() ? prev : s))
-    }
+    if (!profile) return
+    setUsername(suggestedUsername(profile))
   }, [profile])
 
   const createMutation = useMutation({

@@ -207,6 +207,9 @@ function normalizeRequestPath(path: string): string {
 
 function shouldSkipGlobalApiLoading(path: string): boolean {
   const pathname = normalizeRequestPath(path);
+  // Sync status is polled every few seconds and must not flash the full-screen loader.
+  if (/\/vehicles\/sync\/[^/]+\/?$/.test(pathname)) return true;
+  if (/\/master\/sync\/agency-hierarchy\/[^/]+\/?$/.test(pathname)) return true;
   return GLOBAL_API_LOADING_SKIP_SUFFIXES.some(
     (suffix) => pathname === suffix || pathname.endsWith(suffix),
   );

@@ -42,6 +42,8 @@ export type VehicleListRow = {
   gps_device_imei: string | null
   /** Last stored fix on the vehicle list. Shown until a live position arrives. */
   last_position: VehicleGpsPosition | null
+  /** Pool the vehicle belongs to, such as `SECRETARIAT`. */
+  designation_type: string
 }
 
 export type VehicleReportRow = {
@@ -196,6 +198,7 @@ export function mapVehicleRecordToListRow(record: ApiRecord): VehicleListRow {
     quota_initialized: quotaInitialized ?? true,
     gps_device_imei: gpsDeviceImei || null,
     last_position: lastPosition,
+    designation_type: pickScalar(flat, ['designation_type', 'designationType']),
   }
 }
 
@@ -748,9 +751,89 @@ export async function createVehicle(body: VehicleUpsertBody): Promise<unknown> {
   return apiPost<unknown, VehicleUpsertBody>('/vehicles', body)
 }
 
-/** POST `/vehicles/sync` — pull/sync vehicles (super-admin). */
-export async function syncVehicles(): Promise<unknown> {
-  return apiClient<unknown>('/vehicles/sync', { method: 'POST' })
+export type VehicleSyncJob = {
+  job_id: string
+  status: string
+  result: unknown
+  error: string | null
+  started_at: string | null
+  finished_at: string | null
+  started_by: string | null
+}
+
+/** Persisted so a refresh can resume polling the same sync job. */
+export const VEHICLE_SYNC_JOB_STORAGE_KEY = 'fms-vehicle-sync-job-id'
+
+/** Job id whose completed result has already refreshed the vehicle list. */
+export const VEHICLE_SYNC_REFRESHED_JOB_STORAGE_KEY = 'fms-vehicle-sync-refreshed-job-id'
+
+function parseVehicleSyncJob(payload: unknown): VehicleSyncJob | null {
+  const record = unwrapVehicleDetail(payload)
+  if (!record) return null
+  const jobId = pickScalar(record, ['job_id', 'jobId'])
+  if (!jobId) return null
+  const errorRaw = record.error
+  const error =
+    typeof errorRaw === 'string' && errorRaw.trim() ? errorRaw.trim() : null
+  return {
+    job_id: jobId,
+    status: pickScalar(record, ['status', 'state']) || 'running',
+    result: record.result ?? null,
+    error,
+    started_at: pickScalar(record, ['started_at', 'startedAt']) || null,
+    finished_at: pickScalar(record, ['finished_at', 'finishedAt']) || null,
+    started_by: pickScalar(record, ['started_by', 'startedBy']) || null,
+  }
+}
+
+export function isVehicleSyncCompleted(status: string | null | undefined): boolean {
+  const normalized = status?.trim().toLowerCase() ?? ''
+  return (
+    normalized === 'completed' ||
+    normalized === 'success' ||
+    normalized === 'succeeded'
+  )
+}
+
+export function isVehicleSyncFailed(status: string | null | undefined): boolean {
+  const normalized = status?.trim().toLowerCase() ?? ''
+  return (
+    normalized === 'failed' ||
+    normalized === 'error' ||
+    normalized === 'cancelled' ||
+    normalized === 'canceled'
+  )
+}
+
+export function isVehicleSyncTerminalStatus(status: string | null | undefined): boolean {
+  return isVehicleSyncCompleted(status) || isVehicleSyncFailed(status)
+}
+
+/** True while the job is still running. An empty status is not treated as in progress. */
+export function isVehicleSyncInProgress(status: string | null | undefined): boolean {
+  const normalized = status?.trim().toLowerCase() ?? ''
+  if (!normalized) return false
+  return !isVehicleSyncTerminalStatus(normalized)
+}
+
+/** POST `/vehicles/sync` — starts a vehicle sync job (super-admin). */
+export async function syncVehicles(): Promise<VehicleSyncJob> {
+  const payload = await apiClient<unknown>('/vehicles/sync', { method: 'POST' })
+  const job = parseVehicleSyncJob(payload)
+  if (!job) throw new Error('Sync started but no job id was returned')
+  return job
+}
+
+/** GET `/vehicles/sync/{job_id}` — current status of a vehicle sync job. */
+export async function fetchVehicleSyncStatus(jobId: string): Promise<VehicleSyncJob> {
+  const trimmed = jobId.trim()
+  if (!trimmed) throw new Error('Missing sync job id')
+  const payload = await apiGet<unknown>(
+    `/vehicles/sync/${encodeURIComponent(trimmed)}`,
+  )
+  const job = parseVehicleSyncJob(payload)
+  if (!job) throw new Error('Invalid vehicle sync status response')
+  return job
 }
 
 export async function updateVehicle(vehicleId: string, body: VehicleUpsertBody): Promise<unknown> {

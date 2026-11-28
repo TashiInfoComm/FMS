@@ -717,7 +717,9 @@ export default function WorkOrderDetail() {
     isAgencyAdminRole && isPendingAgencyApproval
   const showApproveRejectActions =
     showMtoApproveRejectActions || showAgencyApproveRejectActions
-  const showVerifyMaintenance = isMtoRole && isPendingVerification
+  const showVerifyMaintenance =
+    isPendingVerification &&
+    (isMinisterDesignation ? designatedMto : isMtoRole)
   const hasServiceParts = lineItems.some((row) => {
     const description = row.description.trim()
     return description !== '' && description !== '—'

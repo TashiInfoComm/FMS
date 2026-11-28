@@ -410,6 +410,88 @@ export async function fetchDesignatedVehicleHandlers(): Promise<DesignatedVehicl
     .filter((handler): handler is DesignatedVehicleHandler => handler !== null)
 }
 
-export async function syncAgencyHierarchy(): Promise<unknown> {
-  return apiClient<unknown>('/master/sync/agency-hierarchy', { method: 'POST' })
+export type AgencyHierarchySyncJob = {
+  job_id: string
+  status: string
+  error: string | null
+}
+
+/** Persisted so a refresh can resume polling the same agency hierarchy sync job. */
+export const AGENCY_HIERARCHY_SYNC_JOB_STORAGE_KEY = 'fms-agency-hierarchy-sync-job-id'
+
+/** Job id whose completed result has already refreshed the agency list. */
+export const AGENCY_HIERARCHY_SYNC_REFRESHED_JOB_STORAGE_KEY =
+  'fms-agency-hierarchy-sync-refreshed-job-id'
+
+function unwrapSyncRecord(payload: unknown): ApiRecord | null {
+  const root = toObject(payload)
+  if (!root) return null
+  return toObject(root.data) ?? root
+}
+
+function parseAgencyHierarchySyncJob(payload: unknown): AgencyHierarchySyncJob | null {
+  const record = unwrapSyncRecord(payload)
+  if (!record) return null
+  const jobId = (toText(record.job_id) || toText(record.jobId)).trim()
+  if (!jobId) return null
+  const errorRaw = record.error
+  const error = typeof errorRaw === 'string' && errorRaw.trim() ? errorRaw.trim() : null
+  return {
+    job_id: jobId,
+    status: (toText(record.status) || toText(record.state) || 'running').trim(),
+    error,
+  }
+}
+
+export function isAgencyHierarchySyncCompleted(status: string | null | undefined): boolean {
+  const normalized = status?.trim().toLowerCase() ?? ''
+  return normalized === 'completed' || normalized === 'success' || normalized === 'succeeded'
+}
+
+export function isAgencyHierarchySyncFailed(status: string | null | undefined): boolean {
+  const normalized = status?.trim().toLowerCase() ?? ''
+  return (
+    normalized === 'failed' ||
+    normalized === 'error' ||
+    normalized === 'cancelled' ||
+    normalized === 'canceled'
+  )
+}
+
+export function isAgencyHierarchySyncTerminalStatus(
+  status: string | null | undefined,
+): boolean {
+  return isAgencyHierarchySyncCompleted(status) || isAgencyHierarchySyncFailed(status)
+}
+
+/** True while the job is still running. An empty status is not treated as in progress. */
+export function isAgencyHierarchySyncInProgress(status: string | null | undefined): boolean {
+  const normalized = status?.trim().toLowerCase() ?? ''
+  if (!normalized) return false
+  return !isAgencyHierarchySyncTerminalStatus(normalized)
+}
+
+/** POST `/master/sync/agency-hierarchy?sync_keycloak=true` — starts an agency hierarchy sync job. */
+export async function syncAgencyHierarchy(): Promise<AgencyHierarchySyncJob> {
+  const payload = await apiClient<unknown>(
+    '/master/sync/agency-hierarchy?sync_keycloak=true',
+    { method: 'POST' },
+  )
+  const job = parseAgencyHierarchySyncJob(payload)
+  if (!job) throw new Error('Sync started but no job id was returned')
+  return job
+}
+
+/** GET `/master/sync/agency-hierarchy/{job_id}` — current status of an agency hierarchy sync. */
+export async function fetchAgencyHierarchySyncStatus(
+  jobId: string,
+): Promise<AgencyHierarchySyncJob> {
+  const trimmed = jobId.trim()
+  if (!trimmed) throw new Error('Missing sync job id')
+  const payload = await apiGet<unknown>(
+    `/master/sync/agency-hierarchy/${encodeURIComponent(trimmed)}`,
+  )
+  const job = parseAgencyHierarchySyncJob(payload)
+  if (!job) throw new Error('Invalid agency hierarchy sync status response')
+  return job
 }

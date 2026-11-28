@@ -1,6 +1,6 @@
 // Lists vehicles from GET `/vehicles` with search; detail opens `/vehicle/list/:vehicleId`.
 import { Plus, RefreshCw, Search, Fuel, MapPinSearch } from "lucide-react";
-import { type FormEvent, useMemo, useState } from "react";
+import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
@@ -31,8 +31,15 @@ import {
 } from "@/features/vehicles/lib/vehicle-gps-api";
 import {
   assignVehicleQuotaInitial,
+  fetchVehicleSyncStatus,
   fetchVehiclesPage,
+  isVehicleSyncCompleted,
+  isVehicleSyncFailed,
+  isVehicleSyncInProgress,
+  isVehicleSyncTerminalStatus,
   syncVehicles,
+  VEHICLE_SYNC_JOB_STORAGE_KEY,
+  VEHICLE_SYNC_REFRESHED_JOB_STORAGE_KEY,
   type VehicleListRow,
 } from "@/features/vehicles/lib/vehicles-api";
 import { cn } from "@/lib/utils";
@@ -84,6 +91,10 @@ export function VehicleManagementPage() {
   const [trackedVehicle, setTrackedVehicle] = useState<VehicleListRow | null>(
     null,
   );
+  const [syncJobId, setSyncJobId] = useState<string | null>(() =>
+    readStoredVehicleSyncJobId(),
+  );
+  const sawSyncInProgressRef = useRef(false);
   const vehiclesQuery = useQuery({
     queryKey: [
       "vehicles",
@@ -149,14 +160,86 @@ export function VehicleManagementPage() {
 
   const syncMutation = useMutation({
     mutationFn: syncVehicles,
-    onSuccess: async () => {
-      showSuccessToast("Vehicles synced successfully");
-      await queryClient.invalidateQueries({ queryKey: ["vehicles", "list"] });
+    onSuccess: (job) => {
+      storeVehicleSyncJobId(job.job_id);
+      setSyncJobId(job.job_id);
+      if (isVehicleSyncCompleted(job.status)) {
+        refreshVehicleListForCompletedSync(job.job_id, queryClient);
+        showSuccessToast("Vehicles synced successfully");
+        return;
+      }
+      if (isVehicleSyncFailed(job.status)) {
+        showErrorToast("Vehicle sync failed", {
+          description: job.error ?? undefined,
+        });
+        return;
+      }
+      sawSyncInProgressRef.current = true;
     },
     onError: (err) => {
       showErrorToast(err, "Could not sync vehicles");
     },
   });
+
+  const syncStatusQuery = useQuery({
+    queryKey: ["vehicles", "sync", syncJobId],
+    queryFn: () => fetchVehicleSyncStatus(syncJobId ?? ""),
+    enabled: isSuperAdmin && Boolean(syncJobId),
+    retry: 1,
+    refetchIntervalInBackground: true,
+    refetchInterval: (query) => {
+      const status = query.state.data?.status;
+      if (status && isVehicleSyncTerminalStatus(status)) return false;
+      return 5_000;
+    },
+  });
+
+  const syncStatus =
+    syncStatusQuery.data?.job_id === syncJobId
+      ? syncStatusQuery.data.status
+      : syncMutation.data?.job_id === syncJobId
+        ? syncMutation.data.status
+        : null;
+
+  useEffect(() => {
+    if (!syncJobId || !syncStatus) return;
+    if (!isVehicleSyncTerminalStatus(syncStatus)) {
+      sawSyncInProgressRef.current = true;
+      return;
+    }
+    if (isVehicleSyncCompleted(syncStatus)) {
+      const refreshedNow = refreshVehicleListForCompletedSync(
+        syncJobId,
+        queryClient,
+      );
+      if (refreshedNow && sawSyncInProgressRef.current) {
+        showSuccessToast("Vehicles synced successfully");
+      }
+      sawSyncInProgressRef.current = false;
+      return;
+    }
+    if (sawSyncInProgressRef.current) {
+      sawSyncInProgressRef.current = false;
+      showErrorToast("Vehicle sync failed", {
+        description: syncStatusQuery.data?.error ?? undefined,
+      });
+    }
+  }, [queryClient, syncJobId, syncStatus, syncStatusQuery.data?.error]);
+
+  const syncInProgress =
+    syncMutation.isPending || isVehicleSyncInProgress(syncStatus);
+  const syncStatusUnknown =
+    Boolean(syncJobId) && !syncStatus && syncStatusQuery.isFetching;
+  const syncStatusLabel =
+    isVehicleSyncCompleted(syncStatus) || isVehicleSyncFailed(syncStatus)
+      ? null
+      : syncStatusQuery.isError
+      ? "Status unavailable"
+      : syncStatusUnknown
+        ? "Checking…"
+        : syncStatus
+          ? formatVehicleSyncStatus(syncStatus)
+          : null;
 
   const vehicles = useMemo(
     () => vehiclesQuery.data?.rows ?? [],
@@ -221,7 +304,7 @@ export function VehicleManagementPage() {
           title="Vehicle"
           subtitle="Manage vehicle records and configurations"
         />
-        <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
+        <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
           {canViewFleetGpsMap(role) ? (
             <Button asChild variant="outline" className="w-full sm:w-auto">
               <Link to="/vehicle/fleet-map">
@@ -231,20 +314,35 @@ export function VehicleManagementPage() {
             </Button>
           ) : null}
           {isSuperAdmin ? (
-            <Button
-              type="button"
-              className="w-full sm:w-auto"
-              disabled={syncMutation.isPending}
-              onClick={() => syncMutation.mutate()}
-            >
-              <RefreshCw
-                className={cn(
-                  "mr-1 h-4 w-4",
-                  syncMutation.isPending && "animate-spin",
-                )}
-              />
-              {syncMutation.isPending ? "Syncing…" : "Sync Vehicle"}
-            </Button>
+            <>
+              {syncStatusLabel ? (
+                <span
+                  aria-live="polite"
+                  className={cn(
+                    "inline-flex items-center justify-center self-center rounded-full px-2.5 py-1 text-xs font-medium",
+                    vehicleSyncStatusBadgeClass(
+                      syncStatusQuery.isError ? "error" : syncStatus,
+                    ),
+                  )}
+                >
+                  {syncStatusLabel}
+                </span>
+              ) : null}
+              <Button
+                type="button"
+                className="w-full sm:w-auto"
+                disabled={syncInProgress || syncStatusUnknown}
+                onClick={() => syncMutation.mutate()}
+              >
+                <RefreshCw
+                  className={cn(
+                    "mr-1 h-4 w-4",
+                    syncInProgress && "animate-spin",
+                  )}
+                />
+                {syncInProgress ? "Syncing…" : "Sync Vehicle"}
+              </Button>
+            </>
           ) : crud.canCreate ? (
             <Button asChild className="w-full sm:w-auto">
               <Link to="/vehicle/add">
@@ -486,6 +584,75 @@ export function VehicleManagementPage() {
   );
 }
 
+function readStoredVehicleSyncJobId(): string | null {
+  try {
+    const value = localStorage.getItem(VEHICLE_SYNC_JOB_STORAGE_KEY)?.trim();
+    return value || null;
+  } catch {
+    return null;
+  }
+}
+
+function storeVehicleSyncJobId(jobId: string) {
+  try {
+    localStorage.setItem(VEHICLE_SYNC_JOB_STORAGE_KEY, jobId);
+    if (localStorage.getItem(VEHICLE_SYNC_REFRESHED_JOB_STORAGE_KEY) !== jobId) {
+      localStorage.removeItem(VEHICLE_SYNC_REFRESHED_JOB_STORAGE_KEY);
+    }
+  } catch {
+    // Status polling still runs for this visit if storage is unavailable.
+  }
+}
+
+/** Refreshes the vehicle list once per completed job. Returns true the first time. */
+function refreshVehicleListForCompletedSync(
+  jobId: string,
+  queryClient: ReturnType<typeof useQueryClient>,
+): boolean {
+  try {
+    if (localStorage.getItem(VEHICLE_SYNC_REFRESHED_JOB_STORAGE_KEY) === jobId) {
+      return false;
+    }
+    localStorage.setItem(VEHICLE_SYNC_REFRESHED_JOB_STORAGE_KEY, jobId);
+  } catch {
+    // Still refresh the list when storage cannot record that this job was applied.
+  }
+  void queryClient.invalidateQueries({ queryKey: ["vehicles", "list"] });
+  return true;
+}
+
+function formatVehicleSyncStatus(status: string): string {
+  const normalized = status.trim().toLowerCase();
+  if (isVehicleSyncCompleted(normalized)) return "Completed";
+  if (normalized === "failed" || normalized === "error") return "Failed";
+  if (normalized === "cancelled" || normalized === "canceled") return "Cancelled";
+  if (
+    normalized === "running" ||
+    normalized === "in_progress" ||
+    normalized === "processing"
+  ) {
+    return "Running";
+  }
+  if (normalized === "pending" || normalized === "queued") return "Pending";
+  return status
+    .replace(/[_-]+/g, " ")
+    .replace(/\b\w/g, (char) => char.toUpperCase());
+}
+
+function vehicleSyncStatusBadgeClass(status: string | null) {
+  if (isVehicleSyncCompleted(status)) {
+    return "bg-[var(--fms-success-fill)] text-[var(--fms-success-text)]";
+  }
+  if (isVehicleSyncFailed(status) || status === "error") {
+    return "bg-[#ffe4e6] text-[var(--fms-error-text)]";
+  }
+  return "bg-[var(--fms-warning-fill)] text-[#9f7b00]";
+}
+
+function isSecretariatVehicle(designationType: string) {
+  return designationType.trim().toUpperCase() === "SECRETARIAT";
+}
+
 function vehicleStatusBadgeClass(status: string) {
   return status.toLowerCase() === "active"
     ? "rounded-full bg-[#d7f8e8] px-2 py-1 text-xs text-[#0f8e5c]"
@@ -675,10 +842,12 @@ function VehicleTableRow({
           <Button
             type="button"
             variant="outline"
-            disabled={!crud.canAssign}
+            disabled={
+              !crud.canAssign || isSecretariatVehicle(vehicle.designation_type)
+            }
             size="sm"
             className={
-              "h-8 gap-1 cursor-pointer rounded-lg font-normal border border-[var(--fms-neutral-border)] bg-[var(--fms-neutral-fill)] text-[var(--fms-neutral-text)] shadow-none hover:brightness-[0.98] [&_svg]:size-3.5 dark:border-[var(--fms-warning-border)]/55 dark:bg-[var(--fms-warning-fill)]/30 dark:text-[var(--fms-warning-text)] dark:hover:bg-[var(--fms-warning-fill)]/45"
+              "h-8 gap-1 cursor-pointer rounded-lg font-normal border border-[var(--fms-neutral-border)] bg-[var(--fms-neutral-fill)] text-[var(--fms-neutral-text)] shadow-none hover:brightness-[0.98] [&_svg]:size-3.5 disabled:cursor-not-allowed dark:border-[var(--fms-warning-border)]/55 dark:bg-[var(--fms-warning-fill)]/30 dark:text-[var(--fms-warning-text)] dark:hover:bg-[var(--fms-warning-fill)]/45"
             }
             onClick={() => onAssignDriver(vehicle.id)}
           >

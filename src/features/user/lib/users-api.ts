@@ -47,10 +47,10 @@ export function unwrapDataRecord(payload: unknown): ApiRecord | null {
 
 /** Resolved organogram UUIDs from the create form or from `GET /admin/users/:id` when present. */
 export type CreateUserOrgIds = {
-  agency_id?: string
-  department_id?: string
-  division_id?: string
-  sub_division_id?: string
+  agency_id?: string | null
+  department_id?: string | null
+  division_id?: string | null
+  sub_division_id?: string | null
 }
 
 export type FetchedPerson = {
@@ -96,7 +96,7 @@ export function isDirectoryProvided(val: string) {
   return t !== '' && t !== '-'
 }
 
-/** Default username when the field is still empty: employee id when present, otherwise CID. */
+/** Username for a fetched person: the CID from the latest lookup. */
 export function suggestedUsername(profile: FetchedPerson) {
   // if (isDirectoryProvided(profile.employeeId)) {
   //   return profile.employeeId.trim().toLowerCase()
@@ -1301,10 +1301,10 @@ export type CreateUserPayload = {
   email: string
   agency_code: string
   ministry_code: string
-  agency_id: string
-  department_id: string
-  division_id: string
-  sub_division_id: string
+  agency_id: string | null
+  department_id: string | null
+  division_id: string | null
+  sub_division_id: string | null
   designation: string
   contact_no: string
   /** Omitted when empty (e.g. public signup defers role assignment to the server). */
@@ -1314,6 +1314,13 @@ export type CreateUserPayload = {
 function payloadTextField(value: string): string {
   const t = value.trim()
   if (!t || t === '-') return ''
+  return t
+}
+
+/** Blank organogram tiers are JSON null so a lower selection replaces the saved chain. */
+function payloadOrgId(value: string | null | undefined): string | null {
+  const t = (value ?? '').trim()
+  if (!t || t === '-') return null
   return t
 }
 
@@ -1333,7 +1340,8 @@ export function buildCreateUserPayload(
   orgIds?: CreateUserOrgIds | null,
 ): CreateUserPayload {
   const u = username.trim()
-  const mergedOrg: CreateUserOrgIds = { ...profile.persistedOrgIds, ...(orgIds ?? {}) }
+  // An explicit form selection wins. Saved ids must not fill tiers the form cleared.
+  const mergedOrg: CreateUserOrgIds = orgIds ?? profile.persistedOrgIds ?? {}
   const fromDisplay = splitDisplayName(profile.name)
   const first_name =
     payloadTextField(profile.firstName ?? '') || fromDisplay.first_name
@@ -1351,10 +1359,10 @@ export function buildCreateUserPayload(
     email: payloadTextField(profile.email),
     agency_code: '',
     ministry_code: '',
-    agency_id: (mergedOrg.agency_id ?? '').trim(),
-    department_id: (mergedOrg.department_id ?? '').trim(),
-    division_id: (mergedOrg.division_id ?? '').trim(),
-    sub_division_id: (mergedOrg.sub_division_id ?? '').trim(),
+    agency_id: payloadOrgId(mergedOrg.agency_id),
+    department_id: payloadOrgId(mergedOrg.department_id),
+    division_id: payloadOrgId(mergedOrg.division_id),
+    sub_division_id: payloadOrgId(mergedOrg.sub_division_id),
     designation: payloadTextField(profile.designation),
     contact_no: payloadTextField(profile.contact),
     ...(roles.length > 0 ? { roles } : {}),

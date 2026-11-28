@@ -384,6 +384,7 @@ export function EditUserFormPage() {
                     locked={false}
                     disabled={formLocked || agencyQuery.isLoading || agencyQuery.isError}
                     placeholder="Search agency…"
+                    clearable
                     onSelect={setAgency}
                   />
                   <OrgGroupSelect
@@ -399,6 +400,7 @@ export function EditUserFormPage() {
                       !orgSelection.agencyId
                     }
                     placeholder={orgSelection.agencyId ? 'Search department…' : 'Select agency first'}
+                    clearable
                     onSelect={setDepartment}
                   />
                   <OrgGroupSelect
@@ -414,6 +416,7 @@ export function EditUserFormPage() {
                       !orgSelection.departmentId
                     }
                     placeholder={orgSelection.departmentId ? 'Search division…' : 'Select department first'}
+                    clearable
                     onSelect={setDivision}
                   />
                   <OrgGroupSelect
@@ -435,6 +438,7 @@ export function EditUserFormPage() {
                           ? 'No sub-divisions for this division'
                           : 'Search sub division…'
                     }
+                    clearable
                     onSelect={setSubDivision}
                   />
                   <div className="space-y-2">

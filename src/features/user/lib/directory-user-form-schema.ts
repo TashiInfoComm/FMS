@@ -123,21 +123,20 @@ export function isDirectoryUserFormValid(
 }
 
 /**
- * Organogram ids for create/register. The UI keeps the full chain, but the API
- * receives only the lowest selected tier. Higher tiers are cleared so a directory
- * profile cannot fill them back in.
+ * Organogram ids for create and edit. Each selected tier is sent.
+ * A tier the user left empty or removed is null.
  */
 export function directoryUserFormValuesToOrgIds(
   orgSelection: OrgTierSelection,
 ): CreateUserOrgIds {
-  const subDivisionId = orgSelection.subDivisionId.trim()
-  const divisionId = orgSelection.divisionId.trim()
-  const departmentId = orgSelection.departmentId.trim()
   const agencyId = orgSelection.agencyId.trim()
-  const empty = { agency_id: '', department_id: '', division_id: '', sub_division_id: '' }
-
-  if (subDivisionId) return { ...empty, sub_division_id: subDivisionId }
-  if (divisionId) return { ...empty, division_id: divisionId }
-  if (departmentId) return { ...empty, department_id: departmentId }
-  return { ...empty, agency_id: agencyId }
+  const departmentId = orgSelection.departmentId.trim()
+  const divisionId = orgSelection.divisionId.trim()
+  const subDivisionId = orgSelection.subDivisionId.trim()
+  return {
+    agency_id: agencyId || null,
+    department_id: departmentId || null,
+    division_id: divisionId || null,
+    sub_division_id: subDivisionId || null,
+  }
 }

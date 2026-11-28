@@ -15,6 +15,8 @@ export type OrgGroupSelectProps = {
   disabled: boolean
   placeholder?: string
   error?: boolean
+  /** Lets the current selection be cleared. Clearing a parent also clears the tiers below it. */
+  clearable?: boolean
   onSelect: (id: string, name: string) => void
 }
 
@@ -28,6 +30,7 @@ export function OrgGroupSelect({
   disabled,
   placeholder = 'Select…',
   error = false,
+  clearable = false,
   onSelect,
 }: OrgGroupSelectProps) {
   if (locked) {
@@ -44,7 +47,12 @@ export function OrgGroupSelect({
       <Label>{label}</Label>
       <SearchableAutocomplete
         value={selectedId}
+        clearable={clearable}
         onChange={(id) => {
+          if (!id) {
+            onSelect('', '')
+            return
+          }
           const next = options.find((o) => o.id === id)
           if (next) onSelect(next.id, next.name)
         }}

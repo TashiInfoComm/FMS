@@ -1,5 +1,5 @@
 // Agency list — entry point for the Agency → Department → Division → Sub-Division hierarchy.
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Plus, RefreshCw, Search } from 'lucide-react'
 import { useForm } from 'react-hook-form'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -23,8 +23,15 @@ import {
   buildHierarchyStatusPayload,
   emptyHierarchyFormValues,
   extractHierarchyList,
+  AGENCY_HIERARCHY_SYNC_JOB_STORAGE_KEY,
+  AGENCY_HIERARCHY_SYNC_REFRESHED_JOB_STORAGE_KEY,
+  fetchAgencyHierarchySyncStatus,
   fetchDesignatedVehicleHandlers,
   hierarchyBasePath,
+  isAgencyHierarchySyncCompleted,
+  isAgencyHierarchySyncFailed,
+  isAgencyHierarchySyncInProgress,
+  isAgencyHierarchySyncTerminalStatus,
   mapAgencyRows,
   syncAgencyHierarchy,
   type HierarchyFieldConfig,
@@ -74,7 +81,12 @@ export function AgencyPage() {
   const [editingCode, setEditingCode] = useState<string | null>(null)
   const [handlesDesignatedVehicles, setHandlesDesignatedVehicles] = useState(false)
   const [selectedDeleteCode, setSelectedDeleteCode] = useState<string | null>(null)
+  const [syncJobId, setSyncJobId] = useState<string | null>(() =>
+    readStoredAgencyHierarchySyncJobId(),
+  )
+  const sawSyncInProgressRef = useRef(false)
   const queryClient = useQueryClient()
+  const canSyncHierarchy = canUpdate || canCreate
 
   const { register, handleSubmit, reset, formState } = useForm<HierarchyFormValues>({
     defaultValues: emptyHierarchyFormValues(AGENCY_FORM_FIELDS),
@@ -180,19 +192,82 @@ export function AgencyPage() {
 
   const syncMutation = useMutation({
     mutationFn: syncAgencyHierarchy,
-    onSuccess: async () => {
-      showSuccessToast('Agency hierarchy synced successfully.')
-      await queryClient.invalidateQueries({ queryKey: ['master-agencies'] })
-      await queryClient.invalidateQueries({
-        queryKey: ['master-designated-vehicle-handlers'],
-      })
+    onSuccess: (job) => {
+      storeAgencyHierarchySyncJobId(job.job_id)
+      setSyncJobId(job.job_id)
+      if (isAgencyHierarchySyncCompleted(job.status)) {
+        refreshAgencyListForCompletedSync(job.job_id, queryClient)
+        showSuccessToast('Agency hierarchy synced successfully')
+        return
+      }
+      if (isAgencyHierarchySyncFailed(job.status)) {
+        showErrorToast('Agency hierarchy sync failed', {
+          description: job.error ?? undefined,
+        })
+        return
+      }
+      sawSyncInProgressRef.current = true
     },
     onError: (error) => {
-      showErrorToast(
-        error instanceof Error ? error.message : 'Failed to sync agency hierarchy.',
-      )
+      showErrorToast(error, 'Could not sync agency hierarchy')
     },
   })
+
+  const syncStatusQuery = useQuery({
+    queryKey: ['master-agency-hierarchy', 'sync', syncJobId],
+    queryFn: () => fetchAgencyHierarchySyncStatus(syncJobId ?? ''),
+    enabled: canSyncHierarchy && Boolean(syncJobId),
+    retry: 1,
+    refetchIntervalInBackground: true,
+    refetchInterval: (query) => {
+      const status = query.state.data?.status
+      if (status && isAgencyHierarchySyncTerminalStatus(status)) return false
+      return 5_000
+    },
+  })
+
+  const syncStatus =
+    syncStatusQuery.data?.job_id === syncJobId
+      ? syncStatusQuery.data.status
+      : syncMutation.data?.job_id === syncJobId
+        ? syncMutation.data.status
+        : null
+
+  useEffect(() => {
+    if (!syncJobId || !syncStatus) return
+    if (!isAgencyHierarchySyncTerminalStatus(syncStatus)) {
+      sawSyncInProgressRef.current = true
+      return
+    }
+    if (isAgencyHierarchySyncCompleted(syncStatus)) {
+      const refreshedNow = refreshAgencyListForCompletedSync(syncJobId, queryClient)
+      if (refreshedNow && sawSyncInProgressRef.current) {
+        showSuccessToast('Agency hierarchy synced successfully')
+      }
+      sawSyncInProgressRef.current = false
+      return
+    }
+    if (sawSyncInProgressRef.current) {
+      sawSyncInProgressRef.current = false
+      showErrorToast('Agency hierarchy sync failed', {
+        description: syncStatusQuery.data?.error ?? undefined,
+      })
+    }
+  }, [queryClient, syncJobId, syncStatus, syncStatusQuery.data?.error])
+
+  const syncInProgress = syncMutation.isPending || isAgencyHierarchySyncInProgress(syncStatus)
+  const syncStatusUnknown =
+    Boolean(syncJobId) && !syncStatus && syncStatusQuery.isFetching
+  const syncStatusLabel =
+    isAgencyHierarchySyncCompleted(syncStatus) || isAgencyHierarchySyncFailed(syncStatus)
+      ? null
+      : syncStatusQuery.isError
+        ? 'Status unavailable'
+        : syncStatusUnknown
+          ? 'Checking…'
+          : syncStatus
+            ? formatAgencyHierarchySyncStatus(syncStatus)
+            : null
 
   useEffect(() => {
     if (!listQuery.isError) return
@@ -303,18 +378,33 @@ export function AgencyPage() {
         />
         {(canUpdate || canCreate) ? (
           <div className="flex w-full flex-col gap-4 sm:w-auto">
-            <Button
-              type="button"
-              variant="outline"
-              className="w-full sm:w-auto"
-              disabled={syncMutation.isPending}
-              onClick={() => syncMutation.mutate()}
-            >
-              <RefreshCw
-                className={cn('mr-1 h-4 w-4', syncMutation.isPending && 'animate-spin')}
-              />
-              {syncMutation.isPending ? 'Syncing…' : 'Sync Data'}
-            </Button>
+            <div className="flex w-full items-center gap-2 sm:w-auto sm:justify-end">
+              {syncStatusLabel ? (
+                <span
+                  aria-live="polite"
+                  className={cn(
+                    'inline-flex items-center justify-center rounded-full px-2.5 py-1 text-xs font-medium',
+                    agencyHierarchySyncStatusBadgeClass(
+                      syncStatusQuery.isError ? 'error' : syncStatus,
+                    ),
+                  )}
+                >
+                  {syncStatusLabel}
+                </span>
+              ) : null}
+              <Button
+                type="button"
+                variant="outline"
+                className="w-full sm:w-auto"
+                disabled={syncInProgress || syncStatusUnknown}
+                onClick={() => syncMutation.mutate()}
+              >
+                <RefreshCw
+                  className={cn('mr-1 h-4 w-4', syncInProgress && 'animate-spin')}
+                />
+                {syncInProgress ? 'Syncing…' : 'Sync Data'}
+              </Button>
+            </div>
             {canCreate ? (
               <Button
                 type="button"
@@ -561,4 +651,64 @@ export function AgencyPage() {
       />
     </section>
   )
+}
+
+function readStoredAgencyHierarchySyncJobId(): string | null {
+  try {
+    const value = localStorage.getItem(AGENCY_HIERARCHY_SYNC_JOB_STORAGE_KEY)?.trim()
+    return value || null
+  } catch {
+    return null
+  }
+}
+
+function storeAgencyHierarchySyncJobId(jobId: string) {
+  try {
+    localStorage.setItem(AGENCY_HIERARCHY_SYNC_JOB_STORAGE_KEY, jobId)
+    if (localStorage.getItem(AGENCY_HIERARCHY_SYNC_REFRESHED_JOB_STORAGE_KEY) !== jobId) {
+      localStorage.removeItem(AGENCY_HIERARCHY_SYNC_REFRESHED_JOB_STORAGE_KEY)
+    }
+  } catch {
+    // Status polling still runs for this visit if storage is unavailable.
+  }
+}
+
+/** Refreshes the agency list once per completed job. Returns true the first time. */
+function refreshAgencyListForCompletedSync(
+  jobId: string,
+  queryClient: ReturnType<typeof useQueryClient>,
+): boolean {
+  try {
+    if (localStorage.getItem(AGENCY_HIERARCHY_SYNC_REFRESHED_JOB_STORAGE_KEY) === jobId) {
+      return false
+    }
+    localStorage.setItem(AGENCY_HIERARCHY_SYNC_REFRESHED_JOB_STORAGE_KEY, jobId)
+  } catch {
+    // Still refresh the list when storage cannot record that this job was applied.
+  }
+  void queryClient.invalidateQueries({ queryKey: ['master-agencies'] })
+  void queryClient.invalidateQueries({ queryKey: ['master-designated-vehicle-handlers'] })
+  return true
+}
+
+function formatAgencyHierarchySyncStatus(status: string): string {
+  const normalized = status.trim().toLowerCase()
+  if (isAgencyHierarchySyncCompleted(normalized)) return 'Completed'
+  if (normalized === 'failed' || normalized === 'error') return 'Failed'
+  if (normalized === 'cancelled' || normalized === 'canceled') return 'Cancelled'
+  if (normalized === 'running' || normalized === 'in_progress' || normalized === 'processing') {
+    return 'Running'
+  }
+  if (normalized === 'pending' || normalized === 'queued') return 'Pending'
+  return status.replace(/[_-]+/g, ' ').replace(/\b\w/g, (char) => char.toUpperCase())
+}
+
+function agencyHierarchySyncStatusBadgeClass(status: string | null) {
+  if (isAgencyHierarchySyncCompleted(status)) {
+    return 'bg-[var(--fms-success-fill)] text-[var(--fms-success-text)]'
+  }
+  if (isAgencyHierarchySyncFailed(status) || status === 'error') {
+    return 'bg-[#ffe4e6] text-[var(--fms-error-text)]'
+  }
+  return 'bg-[var(--fms-warning-fill)] text-[#9f7b00]'
 }

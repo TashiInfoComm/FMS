@@ -8,7 +8,7 @@ import {
 } from 'react'
 import { createPortal } from 'react-dom'
 import { DismissableLayerBranch } from '@radix-ui/react-dismissable-layer'
-import { ChevronDown } from 'lucide-react'
+import { ChevronDown, X } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -39,6 +39,8 @@ export type SearchableAutocompleteProps = {
   /** Open panel above the trigger (useful near the bottom of dialogs). */
   side?: 'top' | 'bottom'
   className?: string
+  /** Shows a Remove action when a value is already selected. */
+  clearable?: boolean
 }
 
 export function filterOptions(options: SearchableAutocompleteOption[], query: string) {
@@ -177,6 +179,7 @@ export function SearchableAutocomplete({
   loadingMessage = 'Loading…',
   side = 'bottom',
   className,
+  clearable = false,
 }: SearchableAutocompleteProps) {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
@@ -277,6 +280,20 @@ export function SearchableAutocomplete({
               ref={listRef}
               className="max-h-52 overflow-y-auto overscroll-contain p-1"
             >
+              {clearable && value.trim() ? (
+                <button
+                  type="button"
+                  className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-sm text-[var(--fms-text-subheading)] hover:bg-[#f6f6f7]"
+                  onPointerDown={(event) => {
+                    event.preventDefault()
+                    onChange('')
+                    closeDropdown()
+                  }}
+                >
+                  <X className="h-3.5 w-3.5" aria-hidden />
+                  Remove
+                </button>
+              ) : null}
               {loading ? (
                 <p className="px-2 py-3 text-sm text-[var(--fms-text-subheading)]">
                   {loadingMessage}
