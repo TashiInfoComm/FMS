@@ -160,7 +160,7 @@ export function UserDetailPage() {
   })
 
   const orgScopes = orgScopesQuery.data ?? []
-  const showOrgScopesTable = orgScopes.length > 1
+  const showOrgScopesTable = orgScopes.length > 0
 
   const orgScopeMasterQuery = useQuery({
     queryKey: ['vehicles', 'agency-assignment', 'master'],

@@ -1,7 +1,9 @@
 /**
- * Users list at `/users`: loads `GET /admin/users` with search, optional `status`, optional `role_name`, and pagination,
- * maps flexible API shapes to table rows, respects CRUD flags from `useRouteCrudPermissions('/users')`,
- * and wires Detail / Edit / Delete navigation (links avoid Radix `asChild` + Router issues).
+ * Users list at `/users`: loads `GET /admin/users` with search, optional `status`, optional `role`,
+ * and — for Super admin — optional `agency_id`, `department_id`, `division_id`, and `sub_division_id`
+ * from master organogram lists. Maps flexible API shapes to table rows, respects CRUD flags from
+ * `useRouteCrudPermissions('/users')`, and wires Detail / Edit / Delete navigation
+ * (links avoid Radix `asChild` + Router issues).
  */
 import { LayoutGrid, Pencil, Plus, Search } from "lucide-react";
 import { useMemo, useState } from "react";
@@ -25,13 +27,20 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { ReportOrgFilters } from "@/features/reports/components/ReportCommonFilters";
+import {
+  EMPTY_REPORT_ORG_FILTER,
+  type ReportOrgFilterValues,
+} from "@/features/reports/lib/report-common-filters";
 import { realmRoleNamesFromUserRecord } from "@/features/user/lib/users-api";
 import { fetchAdminRoleOptions } from "@/features/user/lib/roles-api";
-import { apiDelete, apiGet } from "@/services/apiClient";
+import { apiDelete, apiGet, apiPost } from "@/services/apiClient";
 import { cn } from "@/lib/utils";
 import { DeleteDialog } from "@/shared/components/DeleteDialog";
 import { PageHeader } from "@/shared/components/PageHeader";
 import {
+  ActivateRowActionButton,
+  DeactivateRowActionButton,
   DeleteRowActionButton,
   DetailRowActionButton,
   detailRowActionButtonClassName,
@@ -40,7 +49,9 @@ import {
   rowActionsContainerClassName,
 } from "@/shared/components/TableRowActionButtons";
 import { TablePagination } from "@/shared/components/TablePagination";
+import { useAccessControl } from "@/shared/hooks/useAccessControl";
 import { useRouteCrudPermissions } from "@/shared/hooks/useRouteCrudPermissions";
+import { roleMatches } from "@/shared/lib/designated-mto-access";
 import { formatRealmRoleDisplayName } from "@/shared/lib/format-realm-role-display";
 import { showErrorToast, showSuccessToast } from "@/shared/lib/toast";
 import { applyPagination } from "@/shared/utils/pagination";
@@ -241,6 +252,38 @@ function pickStatus(record: ApiRecord): string {
   return direct || fromAttributes() || "-";
 }
 
+function parseEnabledFlag(value: unknown): boolean | null {
+  if (typeof value === "boolean") return value;
+  if (typeof value === "number") return value !== 0;
+  if (Array.isArray(value) && value.length > 0) return parseEnabledFlag(value[0]);
+  if (typeof value === "string") {
+    const key = value.trim().toLowerCase();
+    if (["false", "0", "no", "inactive", "deactivated", "disabled"].includes(key)) return false;
+    if (["true", "1", "yes", "active", "activated", "enabled"].includes(key)) return true;
+  }
+  return null;
+}
+
+/** Account on/off flag. Missing values stay active so the list offers Deactivate. */
+function pickEnabled(record: ApiRecord): boolean {
+  const keys = ["enabled", "is_active", "isActive", "active", "account_enabled", "accountEnabled"] as const;
+  for (const key of keys) {
+    const parsed = parseEnabledFlag(record[key]);
+    if (parsed != null) return parsed;
+  }
+  const attrs = record.attributes;
+  if (attrs && typeof attrs === "object" && !Array.isArray(attrs)) {
+    const a = attrs as ApiRecord;
+    for (const key of keys) {
+      const parsed = parseEnabledFlag(a[key]);
+      if (parsed != null) return parsed;
+    }
+  }
+  const status = pickStatus(record).trim().toLowerCase();
+  if (["deactivated", "inactive", "disabled", "suspended"].includes(status)) return false;
+  return true;
+}
+
 /** List cell text color for known registration statuses. */
 function statusDisplayClass(status: string) {
   const key = status.trim().toLowerCase();
@@ -248,7 +291,7 @@ function statusDisplayClass(status: string) {
     return "text-xs text-[var(--fms-success-text)] font-medium";
   if (key === "pending")
     return "text-xs text-[var(--fms-info-text)] font-medium";
-  if (key === "rejected")
+  if (key === "rejected" || key === "deactivated")
     return "text-xs text-[var(--fms-error-text)] font-medium";
   return "text-xs";
 }
@@ -271,7 +314,7 @@ function mapUserRows(records: ApiRecord[]): UserRow[] {
       email: toEmail(record),
       username: toUsername(record),
       roles: realmRoleNamesFromUserRecord(record),
-      enabled: Boolean(record.enabled),
+      enabled: pickEnabled(record),
       status: pickStatus(record),
     };
   });
@@ -279,30 +322,49 @@ function mapUserRows(records: ApiRecord[]): UserRow[] {
 
 /** Registration status values sent to `GET /admin/users` (aligned with table display casing). */
 const USER_STATUS_FILTER_OPTIONS = [
-  { apiValue: "APPROVED", label: "Approved" },
   { apiValue: "PENDING", label: "Pending" },
+  { apiValue: "APPROVED", label: "Approved" },
   { apiValue: "REJECTED", label: "Rejected" },
+  { apiValue: "DEACTIVATED", label: "Deactivated" },
 ] as const;
 
 /** Sentinel for Radix Select (no empty `value` on items); maps to omitted `status` query param. */
 const USER_STATUS_FILTER_ALL = "__all__";
 
-/** Builds the list query path; omits `search` / `status` / `role_name` when empty so strict backends do not error. */
+type UsersListOrgFilter = {
+  agencyId?: string;
+  departmentId?: string;
+  divisionId?: string;
+  subDivisionId?: string;
+};
+
+/** Builds the list query path; omits empty filters so strict backends do not error. */
 function usersListPath(
   search: string,
   status: string,
   roleName: string,
   page: number,
   pageSize: number,
+  org?: UsersListOrgFilter,
 ) {
-  let path = `/admin/users?page=${page}&page_size=${pageSize}`;
+  const params = new URLSearchParams();
+  params.set("page", String(page));
+  params.set("page_size", String(pageSize));
   const q = search.trim();
-  if (q) path += `&search=${encodeURIComponent(q)}`;
+  if (q) params.set("search", q);
   const st = status.trim();
-  if (st) path += `&status=${encodeURIComponent(st)}`;
+  if (st) params.set("status", st);
   const role = roleName.trim();
-  if (role) path += `&role=${encodeURIComponent(role)}`;
-  return path;
+  if (role) params.set("role", role);
+  const agencyId = org?.agencyId?.trim() ?? "";
+  const departmentId = org?.departmentId?.trim() ?? "";
+  const divisionId = org?.divisionId?.trim() ?? "";
+  const subDivisionId = org?.subDivisionId?.trim() ?? "";
+  if (agencyId) params.set("agency_id", agencyId);
+  if (departmentId) params.set("department_id", departmentId);
+  if (divisionId) params.set("division_id", divisionId);
+  if (subDivisionId) params.set("sub_division_id", subDivisionId);
+  return `/admin/users?${params.toString()}`;
 }
 
 /** Styles for the “Detail” router link (same look as `DetailRowActionButton`, no `asChild`). */
@@ -477,13 +539,32 @@ export function CreateUserListPage() {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
   const [roleFilter, setRoleFilter] = useState("");
+  const [org, setOrg] = useState<ReportOrgFilterValues>({
+    ...EMPTY_REPORT_ORG_FILTER,
+  });
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [accountAction, setAccountAction] = useState<{
+    id: string;
+    action: "activate" | "deactivate";
+  } | null>(null);
   const queryClient = useQueryClient();
   const crud = useRouteCrudPermissions("/users");
+  const { role, apiRoleName } = useAccessControl();
+  const canFilterUsersByOrg =
+    roleMatches(role, "fms-super-admin") ||
+    roleMatches(apiRoleName, "fms-super-admin");
   const navigate = useNavigate();
+  const orgFilter = canFilterUsersByOrg
+    ? {
+        agencyId: org.agencyId,
+        departmentId: org.departmentId,
+        divisionId: org.divisionId,
+        subDivisionId: org.subDivisionId,
+      }
+    : undefined;
 
   const rolesQuery = useQuery({
     queryKey: ["admin-roles", "user-list-filter"],
@@ -493,10 +574,28 @@ export function CreateUserListPage() {
   });
 
   const listQuery = useQuery({
-    queryKey: ["admin-users", search, statusFilter, roleFilter, page, pageSize],
+    queryKey: [
+      "admin-users",
+      search,
+      statusFilter,
+      roleFilter,
+      page,
+      pageSize,
+      orgFilter?.agencyId ?? "",
+      orgFilter?.departmentId ?? "",
+      orgFilter?.divisionId ?? "",
+      orgFilter?.subDivisionId ?? "",
+    ],
     queryFn: async () => {
       const payload = await apiGet<unknown>(
-        usersListPath(search, statusFilter, roleFilter, page, pageSize),
+        usersListPath(
+          search,
+          statusFilter,
+          roleFilter,
+          page,
+          pageSize,
+          orgFilter,
+        ),
       );
       const records = mapUserRows(toArray(payload));
       const paged = applyPagination(payload, records, page, pageSize, {
@@ -511,6 +610,33 @@ export function CreateUserListPage() {
         effectivePageSize: paged.effectivePageSize,
         serialBase: paged.serialBase,
       };
+    },
+  });
+
+  const accountMutation = useMutation({
+    mutationFn: ({ id, action }: { id: string; action: "activate" | "deactivate" }) => {
+      if (!crud.canUpdate) {
+        throw new Error("You do not have permission to update users.");
+      }
+      return apiPost<unknown, Record<string, never>>(
+        `/admin/users/${encodeURIComponent(id)}/${action}`,
+        {},
+      );
+    },
+    onSuccess: (_data, variables) => {
+      showSuccessToast(
+        variables.action === "activate"
+          ? "User activated successfully"
+          : "User deactivated successfully",
+      );
+      queryClient.invalidateQueries({ queryKey: ["admin-users"] });
+    },
+    onError: (error, variables) => {
+      const fallback =
+        variables.action === "activate"
+          ? "Failed to activate user"
+          : "Failed to deactivate user";
+      showErrorToast(error instanceof Error ? error.message : fallback);
     },
   });
 
@@ -543,6 +669,22 @@ export function CreateUserListPage() {
     Math.max(1, Math.ceil(totalCount / Math.max(1, effectivePageSize)));
   const serialBase = listQuery.data?.serialBase ?? (page - 1) * pageSize;
   const userListSkeletonRows = Math.min(pageSize, USER_LIST_SKELETON_CAP);
+
+  const askAccountAction = (id: string, action: "activate" | "deactivate") => {
+    if (!crud.canUpdate) return;
+    if (!id) {
+      showErrorToast(`Cannot ${action}: missing user id`);
+      return;
+    }
+    setAccountAction({ id, action });
+  };
+
+  const onConfirmAccountAction = () => {
+    if (!crud.canUpdate || !accountAction) return;
+    accountMutation.mutate(accountAction, {
+      onSettled: () => setAccountAction(null),
+    });
+  };
 
   /** Opens delete dialog after permission + id checks. */
   const askDelete = (id: string) => {
@@ -589,34 +731,45 @@ export function CreateUserListPage() {
 
       <Card className="min-w-0 rounded-xl border border-[var(--fms-strokes)] bg-white p-2 sm:p-4">
         <CardContent className="min-w-0 space-y-4 p-0">
-          <div className="flex flex-col gap-2 sm:flex-row sm:justify-end sm:gap-3">
-            <UserRoleFilterSelect
-              value={roleFilter}
-              options={rolesQuery.data ?? []}
-              loading={rolesQuery.isLoading}
-              onValueChange={(next) => {
-                setRoleFilter(next);
-                setPage(1);
-              }}
-            />
-            <UserStatusFilterSelect
-              value={statusFilter}
-              onValueChange={(next) => {
-                setStatusFilter(next);
-                setPage(1);
-              }}
-            />
-            <div className="relative w-full max-w-sm">
-              <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-[var(--fms-text-subheading)]" />
-              <Input
-                value={search}
-                onChange={(event) => {
-                  setSearch(event.target.value);
+          <div className="flex flex-col gap-3">
+            {crud.canRead && canFilterUsersByOrg ? (
+              <ReportOrgFilters
+                org={org}
+                onOrgChange={(next) => {
+                  setOrg((current) => ({ ...current, ...next }));
                   setPage(1);
                 }}
-                placeholder="Search name, username, email…"
-                className="pl-9"
               />
+            ) : null}
+            <div className="flex flex-col gap-2 sm:flex-row sm:justify-end sm:gap-3">
+              <UserRoleFilterSelect
+                value={roleFilter}
+                options={rolesQuery.data ?? []}
+                loading={rolesQuery.isLoading}
+                onValueChange={(next) => {
+                  setRoleFilter(next);
+                  setPage(1);
+                }}
+              />
+              <UserStatusFilterSelect
+                value={statusFilter}
+                onValueChange={(next) => {
+                  setStatusFilter(next);
+                  setPage(1);
+                }}
+              />
+              <div className="relative w-full max-w-sm">
+                <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-[var(--fms-text-subheading)]" />
+                <Input
+                  value={search}
+                  onChange={(event) => {
+                    setSearch(event.target.value);
+                    setPage(1);
+                  }}
+                  placeholder="Search name, username, email…"
+                  className="pl-9"
+                />
+              </div>
             </div>
           </div>
 
@@ -708,8 +861,30 @@ export function CreateUserListPage() {
                               )
                             }
                           />
-
                           
+                          {user.enabled ? (
+                            <DeactivateRowActionButton
+                              type="button"
+                              disabled={
+                                !crud.canUpdate ||
+                                !user.id ||
+                                (accountMutation.isPending &&
+                                  accountMutation.variables?.id === user.id)
+                              }
+                              onClick={() => askAccountAction(user.id, "deactivate")}
+                            />
+                          ) : (
+                            <ActivateRowActionButton
+                              type="button"
+                              disabled={
+                                !crud.canUpdate ||
+                                !user.id ||
+                                (accountMutation.isPending &&
+                                  accountMutation.variables?.id === user.id)
+                              }
+                              onClick={() => askAccountAction(user.id, "activate")}
+                            />
+                          )}
                           {/* <DeleteRowActionButton
                             type="button"
                             disabled={!crud.canDelete || !user.id}
@@ -829,6 +1004,29 @@ export function CreateUserListPage() {
                         Edit
                       </span>
                     )}
+                    {user.enabled ? (
+                      <DeactivateRowActionButton
+                        type="button"
+                        disabled={
+                          !crud.canUpdate ||
+                          !user.id ||
+                          (accountMutation.isPending &&
+                            accountMutation.variables?.id === user.id)
+                        }
+                        onClick={() => askAccountAction(user.id, "deactivate")}
+                      />
+                    ) : (
+                      <ActivateRowActionButton
+                        type="button"
+                        disabled={
+                          !crud.canUpdate ||
+                          !user.id ||
+                          (accountMutation.isPending &&
+                            accountMutation.variables?.id === user.id)
+                        }
+                        onClick={() => askAccountAction(user.id, "activate")}
+                      />
+                    )}
                     <DeleteRowActionButton
                       type="button"
                       disabled={!crud.canDelete || !user.id}
@@ -855,6 +1053,21 @@ export function CreateUserListPage() {
           />
         </CardContent>
       </Card>
+
+      <DeleteDialog
+        open={accountAction != null}
+        onOpenChange={(open) => {
+          if (!open) setAccountAction(null);
+        }}
+        onConfirm={onConfirmAccountAction}
+        title={accountAction?.action === "activate" ? "Activate User" : "Deactivate User"}
+        description={
+          accountAction?.action === "activate"
+            ? "Are you sure you want to activate this user? They will be able to sign in again."
+            : "Are you sure you want to deactivate this user? They will not be able to sign in until the account is activated again."
+        }
+        confirmLabel={accountAction?.action === "activate" ? "Activate" : "Deactivate"}
+      />
 
       <DeleteDialog
         open={deleteOpen}

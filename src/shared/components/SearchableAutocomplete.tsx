@@ -8,6 +8,7 @@ import {
 } from 'react'
 import { createPortal } from 'react-dom'
 import { DismissableLayerBranch } from '@radix-ui/react-dismissable-layer'
+import { FocusScope } from '@radix-ui/react-focus-scope'
 import { ChevronDown, X } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
@@ -221,7 +222,7 @@ export function SearchableAutocomplete({
 
   const busy = disabled || loading
   const searchDisabled = disabled
-  const triggerLabel = selected?.label ?? (busy ? loadingMessage : placeholder)
+  const triggerLabel = selected?.label ?? placeholder
 
   const closeDropdown = () => {
     setOpen(false)
@@ -260,6 +261,15 @@ export function SearchableAutocomplete({
       {open
         ? createPortal(
         <DismissableLayerBranch>
+          {/* Nested focus scope pauses the dialog trap so this portaled input can be typed in. */}
+          <FocusScope
+            trapped
+            loop
+            onMountAutoFocus={(event) => {
+              event.preventDefault()
+              searchInputRef.current?.focus()
+            }}
+          >
           <div
             ref={panelRef}
             role="listbox"
@@ -335,6 +345,7 @@ export function SearchableAutocomplete({
               )}
             </div>
           </div>
+          </FocusScope>
         </DismissableLayerBranch>,
         document.body,
       )

@@ -309,6 +309,32 @@ export function recordHasDirectoryIdentity(r: ApiRecord): boolean {
   )
 }
 
+function ndiDirectoryLabel(value: unknown): string {
+  const text = toText(value).trim()
+  if (!text || text === '-' || isUuidLike(text)) return ''
+  return text
+}
+
+/**
+ * NDI / ZEST signup fields: `agency`, `department`, `division`, and `section` (sub division).
+ * `agency_name` is often the division, so it must not replace `agency`.
+ */
+function ndiDirectoryOrgLabels(
+  r: ApiRecord,
+): Partial<Pick<FetchedPerson, 'agency' | 'department' | 'division' | 'subDivision'>> {
+  const merged = mergeNestedUserEnvelope(r)
+  const agency = ndiDirectoryLabel(merged.agency)
+  const department = ndiDirectoryLabel(merged.department) || ndiDirectoryLabel(merged.dept)
+  const division = ndiDirectoryLabel(merged.division)
+  const subDivision = ndiDirectoryLabel(merged.section) || ndiDirectoryLabel(merged.Section)
+  return {
+    ...(agency ? { agency } : {}),
+    ...(department ? { department } : {}),
+    ...(division ? { division } : {}),
+    ...(subDivision ? { subDivision } : {}),
+  }
+}
+
 /**
  * Maps a directory-shaped object (e.g. NDI `check_callback_response` `data`) into `FetchedPerson` without GET /public/employees.
  */
@@ -317,6 +343,7 @@ export function fetchedPersonFromDirectoryLikeRecord(r: ApiRecord): FetchedPerso
   const hasEmp = isDirectoryProvided(person.employeeId)
   return {
     ...person,
+    ...ndiDirectoryOrgLabels(r),
     directoryLookup: hasEmp ? 'employee' : 'citizen',
   }
 }

@@ -17,13 +17,13 @@ import { OrgGroupSelect } from '@/features/user/components/OrgGroupSelect'
 import {
   buildCreateUserPayload,
   fetchEmployeeByCid,
-  fetchRealmRoleOptions,
   hasEmployeeDirectoryOrgLabels,
   isDirectoryProvided,
   mergedOrganogramHintsForProfile,
   suggestedUsername,
   type FetchedPerson,
 } from '@/features/user/lib/users-api'
+import { fetchAllAdminRoleOptions } from '@/features/user/lib/roles-api'
 import {
   applyCidHintsToAdminOrgSelection,
   childGroupsOf,
@@ -111,8 +111,8 @@ export function DirectoryUserRegistrationForm({
   ])
 
   const rolesQuery = useQuery({
-    queryKey: ['admin-roles-user-form'],
-    queryFn: fetchRealmRoleOptions,
+    queryKey: ['admin-roles', 'user-create-form'],
+    queryFn: fetchAllAdminRoleOptions,
     staleTime: 60_000,
     enabled: queriesEnabled && isAdmin,
   })
@@ -820,7 +820,8 @@ export function DirectoryUserRegistrationForm({
                     onSelect={setSubDivision}
                   />
                   {orgSelection.divisionId &&
-                  subDivisionOptions.length === 0 ? (
+                  subDivisionOptions.length === 0 &&
+                  !orgLocks.subDivision ? (
                     <p className="text-xs text-[var(--fms-text-subheading)]">
                       No sub-divisions are listed under this division
                     </p>
@@ -863,7 +864,7 @@ export function DirectoryUserRegistrationForm({
                     value={profile.contact === "-" ? "" : profile.contact}
                     onChange={(e) => patchProfile({ contact: e.target.value }, ['contact'])}
                     onBlur={() => touchField('contact')}
-                    placeholder="8-digit phone number"
+                    placeholder="8 digits starting with 16, 17, or 77"
                     disabled={formLocked}
                     aria-invalid={fieldError('contact') ? true : undefined}
                   />

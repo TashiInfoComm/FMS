@@ -3,6 +3,7 @@ import { apiGet } from '@/services/apiClient'
 import type { MenuRecord } from '@/features/modules/lib/menus-api'
 import { queryClient } from '@/lib/query-client'
 import { resolveActiveRealmRoleString } from '@/shared/lib/realm-role-mapping'
+import { parseApiPagination } from '@/shared/utils/pagination'
 
 export type ApiRecord = Record<string, unknown>
 
@@ -145,11 +146,10 @@ export function mapRoleListRecord(record: ApiRecord): { roleName: string; descri
 
 export type AdminRoleOption = { roleName: string; description: string }
 
-/** Role names from GET `/admin/roles` for selects and autocompletes. */
-export async function fetchAdminRoleOptions(pageSize = 20): Promise<AdminRoleOption[]> {
-  const payload = await apiGet<unknown>(`/admin/roles?page=1&page_size=${pageSize}`)
-  const seen = new Set<string>()
-  const options: AdminRoleOption[] = []
+/** Backend rejects `page_size` above this. */
+const MAX_ADMIN_ROLES_PAGE_SIZE = 100
+
+function appendAdminRoleOptions(payload: unknown, seen: Set<string>, options: AdminRoleOption[]) {
   for (const row of rolesToArray(payload)) {
     const mapped = mapRoleListRecord(row)
     const roleName = mapped.roleName === '-' ? '' : mapped.roleName.trim()
@@ -160,7 +160,45 @@ export async function fetchAdminRoleOptions(pageSize = 20): Promise<AdminRoleOpt
       description: mapped.description === '-' ? '' : mapped.description,
     })
   }
+}
+
+function sortAdminRoleOptions(options: AdminRoleOption[]) {
   return options.sort((a, b) => a.roleName.localeCompare(b.roleName))
+}
+
+/** Role names from one page of GET `/admin/roles`. `page_size` is capped at 100. */
+export async function fetchAdminRoleOptions(pageSize = 20): Promise<AdminRoleOption[]> {
+  const size = Math.min(MAX_ADMIN_ROLES_PAGE_SIZE, Math.max(1, Math.floor(pageSize)))
+  const payload = await apiGet<unknown>(`/admin/roles?page=1&page_size=${size}`)
+  const seen = new Set<string>()
+  const options: AdminRoleOption[] = []
+  appendAdminRoleOptions(payload, seen, options)
+  return sortAdminRoleOptions(options)
+}
+
+/** Every role from GET `/admin/roles`, 100 rows per request. */
+export async function fetchAllAdminRoleOptions(): Promise<AdminRoleOption[]> {
+  const size = MAX_ADMIN_ROLES_PAGE_SIZE
+  const seen = new Set<string>()
+  const options: AdminRoleOption[] = []
+
+  let page = 1
+  let totalPages = 1
+  while (page <= totalPages && page <= 20) {
+    const payload = await apiGet<unknown>(`/admin/roles?page=${page}&page_size=${size}`)
+    const rowCount = rolesToArray(payload).length
+    appendAdminRoleOptions(payload, seen, options)
+    const parsed = parseApiPagination(payload, page, size)
+    if (parsed?.totalPages && parsed.totalPages > 0) {
+      totalPages = parsed.totalPages
+    } else if (parsed?.totalItems && parsed.totalItems > 0) {
+      totalPages = Math.ceil(parsed.totalItems / size)
+    }
+    if (rowCount < size) break
+    page += 1
+  }
+
+  return sortAdminRoleOptions(options)
 }
 
 export function normalizeAction(value: unknown): number {

@@ -1,5 +1,5 @@
 /** Outlined row actions using :root --fms-* tokens (index.css / globals.css). */
-import { Pencil, Trash2, BookmarkX, CheckCircle, Undo2, EyeIcon, CalendarPlus, CalendarX2Icon, Send } from 'lucide-react'
+import { Pencil, Trash2, BookmarkX, CheckCircle, Undo2, EyeIcon, CalendarPlus, CalendarX2Icon, Send, UserRoundCheck, UserRoundX } from 'lucide-react'
 import type { ComponentProps, ReactNode } from 'react'
 
 import { Button } from '@/components/ui/button'
@@ -16,6 +16,9 @@ export const editRowActionButtonClassName =
 
 export const deleteRowActionButtonClassName =
   'h-8 gap-1 cursor-pointer rounded-lg border border-[var(--fms-error-border)] bg-[var(--fms-error-fill)] text-[var(--fms-error-text)] shadow-none hover:brightness-[0.98] [&_svg]:size-3.5 dark:border-[var(--fms-error-border)]/45 dark:bg-[var(--fms-error-fill)]/30 dark:text-[var(--fms-error-border)] dark:hover:bg-[var(--fms-error-fill)]/45'
+
+export const activateRowActionButtonClassName =
+  'h-8 gap-1 cursor-pointer rounded-lg border border-[var(--fms-success-border)] bg-[var(--fms-success-fill)] text-[var(--fms-success-text)] shadow-none hover:brightness-[0.98] [&_svg]:size-3.5'
 
 export const cancelRowActionButtonClassName =
   'h-8 gap-1 cursor-pointer rounded-lg border border-[var(--fms-error-border)] bg-[var(--fms-error-fill)] text-[var(--fms-error-text)] shadow-none hover:brightness-[0.98] [&_svg]:size-3.5 dark:border-[var(--fms-error-border)]/45 dark:bg-[var(--fms-error-fill)]/30 dark:text-[var(--fms-error-border)] dark:hover:bg-[var(--fms-error-fill)]/45'
@@ -79,6 +82,40 @@ export function DeleteRowActionButton({
       <TooltipTrigger asChild>
         <Button type="button" variant="outline" size="sm" className={cn(deleteRowActionButtonClassName, className)} {...props}>
           <Trash2 aria-hidden size={24}/>
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent>{tooltip}</TooltipContent>
+    </Tooltip>
+  )
+}
+
+export function ActivateRowActionButton({
+  className,
+  tooltip = 'Activate',
+  ...props
+}: RowActionButtonProps & RowActionTooltipProps) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button type="button" variant="outline" size="sm" className={cn(activateRowActionButtonClassName, className)} {...props}>
+          <UserRoundCheck aria-hidden />
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent>{tooltip}</TooltipContent>
+    </Tooltip>
+  )
+}
+
+export function DeactivateRowActionButton({
+  className,
+  tooltip = 'Deactivate',
+  ...props
+}: RowActionButtonProps & RowActionTooltipProps) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button type="button" variant="outline" size="sm" className={cn(deleteRowActionButtonClassName, className)} {...props}>
+          <UserRoundX aria-hidden />
         </Button>
       </TooltipTrigger>
       <TooltipContent>{tooltip}</TooltipContent>

@@ -15,8 +15,21 @@ export function directoryUserRegistrationSchema(isAdmin: boolean) {
       contact: z
         .string()
         .trim()
-        .refine((s) => s.replace(/\D/g, '').length === 8, {
-          message: 'Phone number must contain exactly 8 digits',
+        .superRefine((value, ctx) => {
+          const digits = value.replace(/\D/g, '')
+          if (digits.length !== 8) {
+            ctx.addIssue({
+              code: 'custom',
+              message: 'Phone number must contain exactly 8 digits',
+            })
+            return
+          }
+          if (!/^(16|17|77)/.test(digits)) {
+            ctx.addIssue({
+              code: 'custom',
+              message: 'Phone number must start with 16, 17, or 77',
+            })
+          }
         }),
       email: z
         .string()

@@ -259,10 +259,14 @@ function indexAllGroupRecordsInPayload(payload: unknown, lookup: Map<string, str
   walk(payload)
 }
 
-/** Collects nested rows from all known child keys (deduped by id). */
+/**
+ * Collects nested rows from all known child keys.
+ * Some trees repeat one id with a short name and a longer one (`… Division`). Keep the longer name
+ * so directory labels can match.
+ */
 function collectGroupChildRows(record: ApiRecord): ApiRecord[] {
   const out: ApiRecord[] = []
-  const seen = new Set<string>()
+  const indexById = new Map<string, number>()
   for (const key of NESTED_GROUP_CHILD_KEYS) {
     const v = record[key]
     if (!Array.isArray(v)) continue
@@ -270,9 +274,20 @@ function collectGroupChildRows(record: ApiRecord): ApiRecord[] {
       if (!item || typeof item !== 'object' || Array.isArray(item)) continue
       const row = item as ApiRecord
       const id = readGroupNodeId(row).toLowerCase()
-      if (id && seen.has(id)) continue
-      if (id) seen.add(id)
-      out.push(row)
+      if (!id) {
+        out.push(row)
+        continue
+      }
+      const existingIndex = indexById.get(id)
+      if (existingIndex == null) {
+        indexById.set(id, out.length)
+        out.push(row)
+        continue
+      }
+      const previous = out[existingIndex]
+      if (previous && readGroupNodeName(row).length > readGroupNodeName(previous).length) {
+        out[existingIndex] = row
+      }
     }
   }
   return out
@@ -350,14 +365,20 @@ export function mapRecordToGroupNode(item: ApiRecord): AdminGroupNode | null {
 export function parseGroupsApiPayloadToNodes(payload: unknown): AdminGroupNode[] {
   const rows = extractGroupsList(payload)
   const flattened = flattenNestedGroupRecords(rows, null)
-  const nodes: AdminGroupNode[] = []
-  const seen = new Set<string>()
-  for (const n of flattened) {
-    if (seen.has(n.id)) continue
-    seen.add(n.id)
-    nodes.push(n)
+  const byId = new Map<string, AdminGroupNode>()
+  const order: string[] = []
+  for (const node of flattened) {
+    const existing = byId.get(node.id)
+    if (!existing) {
+      byId.set(node.id, node)
+      order.push(node.id)
+      continue
+    }
+    if (node.name.length > existing.name.length) {
+      byId.set(node.id, { ...node, parentId: node.parentId ?? existing.parentId })
+    }
   }
-  return nodes
+  return order.map((id) => byId.get(id)!)
 }
 
 /**
@@ -459,8 +480,52 @@ export function childGroupsOf(parentId: string | null, nodes: AdminGroupNode[]):
   return nodes.filter((n) => (n.parentId ?? '') === want)
 }
 
+/** Every node under `parentId`, including units nested through a repeated parent row. */
+function descendantGroupsOf(parentId: string, nodes: AdminGroupNode[]): AdminGroupNode[] {
+  const byParent = new Map<string, AdminGroupNode[]>()
+  for (const node of nodes) {
+    const parent = node.parentId ?? ''
+    if (!parent) continue
+    const list = byParent.get(parent)
+    if (list) list.push(node)
+    else byParent.set(parent, [node])
+  }
+  const out: AdminGroupNode[] = []
+  const seen = new Set<string>()
+  const stack = [...(byParent.get(parentId) ?? [])]
+  while (stack.length > 0) {
+    const node = stack.pop()
+    if (!node || seen.has(node.id)) continue
+    seen.add(node.id)
+    out.push(node)
+    const kids = byParent.get(node.id)
+    if (kids) stack.push(...kids)
+  }
+  return out
+}
+
 function normalizeNameKey(name: string) {
   return name.trim().toLowerCase().replace(/\s+/g, ' ')
+}
+
+const TIER_NAME_SUFFIXES = ['sub-division', 'sub division', 'subdivision', 'division', 'department', 'section']
+
+/** Drops a trailing tier word so `Operations Division` can match `Operations`. */
+function looseOrganogramNameKey(name: string): string {
+  let key = normalizeNameKey(name).replace(/&/g, ' and ').replace(/\s+/g, ' ').trim()
+  let stripped = true
+  while (stripped) {
+    stripped = false
+    for (const suffix of TIER_NAME_SUFFIXES) {
+      const tail = ` ${suffix}`
+      if (key.endsWith(tail) && key.length > tail.length) {
+        key = key.slice(0, -tail.length).trim()
+        stripped = true
+        break
+      }
+    }
+  }
+  return key
 }
 
 function findById(id: string | undefined, byId: Map<string, AdminGroupNode>): AdminGroupNode | undefined {
@@ -469,9 +534,14 @@ function findById(id: string | undefined, byId: Map<string, AdminGroupNode>): Ad
 }
 
 function findByNameAmong(name: string | undefined, pool: AdminGroupNode[]): AdminGroupNode | undefined {
-  if (!name?.trim()) return undefined
+  if (!name?.trim() || pool.length === 0) return undefined
   const key = normalizeNameKey(name)
-  return pool.find((n) => normalizeNameKey(n.name) === key)
+  const exact = pool.find((n) => normalizeNameKey(n.name) === key)
+  if (exact) return exact
+  const loose = looseOrganogramNameKey(name)
+  if (!loose) return undefined
+  const hits = pool.filter((n) => looseOrganogramNameKey(n.name) === loose)
+  return hits.length === 1 ? hits[0] : undefined
 }
 
 function resolveTier(
@@ -489,13 +559,14 @@ function resolveTier(
   return { hadHint: true }
 }
 
-/** Prefer rows under the current parent scope; if no hit, match directory ids/names against the full group list. */
+/** Prefer rows under the current parent, then deeper descendants, then the full group list. */
 function resolveTierWithGlobalIdFallback(
   idHint: string | undefined,
   nameHint: string | undefined,
   pool: AdminGroupNode[],
   allNodes: AdminGroupNode[],
   byId: Map<string, AdminGroupNode>,
+  widerPool?: AdminGroupNode[],
 ): { node?: AdminGroupNode; hadHint: boolean } {
   const hadHint = Boolean(idHint?.trim() || nameHint?.trim())
   if (!hadHint) return { hadHint: false }
@@ -504,6 +575,11 @@ function resolveTierWithGlobalIdFallback(
   const scoped = resolveTier(idHint, nameHint, scopedPool, byId)
   if (scoped.node) return scoped
 
+  if (widerPool && widerPool.length > 0) {
+    const wider = resolveTier(idHint, nameHint, widerPool, byId)
+    if (wider.node) return wider
+  }
+
   const globalId = findById(idHint, byId)
   if (globalId) return { node: globalId, hadHint: true }
 
@@ -511,6 +587,22 @@ function resolveTierWithGlobalIdFallback(
   if (byName) return { node: byName, hadHint: true }
 
   return { hadHint: true }
+}
+
+/** Uses the matched organogram row, or the directory label when the list has no row for that name. */
+function assignResolvedTier(
+  resolved: { node?: AdminGroupNode },
+  nameHint: string | undefined,
+  assign: (id: string, name: string) => void,
+): boolean {
+  if (resolved.node) {
+    assign(resolved.node.id, resolved.node.name)
+    return true
+  }
+  const name = nameHint?.trim() ?? ''
+  if (!name) return false
+  assign('', name)
+  return true
 }
 
 export function emptyOrgSelection(): OrgTierSelection {
@@ -549,48 +641,66 @@ export function resolveOrgSelectionFromHints(
 
   const agencyPool = roots.length > 0 ? roots : nodes
   const a = resolveTierWithGlobalIdFallback(hints.level1Id, hints.level1Name, agencyPool, nodes, byId)
-  if (a.node) {
-    sel.agencyId = a.node.id
-    sel.agencyName = a.node.name
-  }
-  locks.agency = !!(hints.level1Id?.trim() || hints.level1Name?.trim()) && !!a.node
+  locks.agency = assignResolvedTier(a, hints.level1Name, (id, name) => {
+    sel.agencyId = id
+    sel.agencyName = name
+  })
 
   const deptParent = sel.agencyId || null
   const deptPool = deptParent ? childGroupsOf(deptParent, nodes) : nodes
-  const d = resolveTierWithGlobalIdFallback(hints.level2Id, hints.level2Name, deptPool, nodes, byId)
-  if (d.node) {
-    sel.departmentId = d.node.id
-    sel.departmentName = d.node.name
-  }
-  locks.department = !!(hints.level2Id?.trim() || hints.level2Name?.trim()) && !!d.node
+  const deptWider = deptParent ? descendantGroupsOf(deptParent, nodes) : undefined
+  const d = resolveTierWithGlobalIdFallback(
+    hints.level2Id,
+    hints.level2Name,
+    deptPool,
+    nodes,
+    byId,
+    deptWider,
+  )
+  locks.department = assignResolvedTier(d, hints.level2Name, (id, name) => {
+    sel.departmentId = id
+    sel.departmentName = name
+  })
 
   const divParent = sel.departmentId || sel.agencyId || null
   const divPool = divParent ? childGroupsOf(divParent, nodes) : nodes
-  const v = resolveTierWithGlobalIdFallback(hints.level3Id, hints.level3Name, divPool, nodes, byId)
-  if (v.node) {
-    sel.divisionId = v.node.id
-    sel.divisionName = v.node.name
-  }
-  locks.division = !!(hints.level3Id?.trim() || hints.level3Name?.trim()) && !!v.node
+  const divWider = divParent ? descendantGroupsOf(divParent, nodes) : undefined
+  const v = resolveTierWithGlobalIdFallback(
+    hints.level3Id,
+    hints.level3Name,
+    divPool,
+    nodes,
+    byId,
+    divWider,
+  )
+  locks.division = assignResolvedTier(v, hints.level3Name, (id, name) => {
+    sel.divisionId = id
+    sel.divisionName = name
+  })
 
   const subParent = sel.divisionId || sel.departmentId || sel.agencyId || null
   const subPool = subParent ? childGroupsOf(subParent, nodes) : nodes
+  const subWider = subParent ? descendantGroupsOf(subParent, nodes) : undefined
 
   const level4Id = hints.level4Id?.trim() && hints.level4Id.trim() !== '0' ? hints.level4Id : undefined
-  const s1 = resolveTierWithGlobalIdFallback(level4Id, hints.level4Name, subPool, nodes, byId)
-  let subNode = s1.node
-  const subHinted =
-    !!(level4Id || hints.level4Name?.trim() || hints.subGroupId?.trim() || hints.subGroupName?.trim())
-  if (!subNode && (hints.subGroupId?.trim() || hints.subGroupName?.trim())) {
-    const s2 = resolveTierWithGlobalIdFallback(hints.subGroupId, hints.subGroupName, subPool, nodes, byId)
-    subNode = s2.node
+  const s1 = resolveTierWithGlobalIdFallback(level4Id, hints.level4Name, subPool, nodes, byId, subWider)
+  let subResolved = s1
+  if (!subResolved.node && (hints.subGroupId?.trim() || hints.subGroupName?.trim())) {
+    subResolved = resolveTierWithGlobalIdFallback(
+      hints.subGroupId,
+      hints.subGroupName,
+      subPool,
+      nodes,
+      byId,
+      subWider,
+    )
   }
 
-  if (subNode) {
-    sel.subDivisionId = subNode.id
-    sel.subDivisionName = subNode.name
-  }
-  locks.subDivision = subHinted && !!subNode
+  const subNameHint = hints.level4Name?.trim() || hints.subGroupName?.trim()
+  locks.subDivision = assignResolvedTier(subResolved, subNameHint, (id, name) => {
+    sel.subDivisionId = id
+    sel.subDivisionName = name
+  })
 
   return { selection: sel, locks }
 }
@@ -648,8 +758,10 @@ export function applyCidHintsToAdminOrgSelection(
         sel.subDivisionId = ''
         sel.subDivisionName = ''
       }
+    } else if (!a.node && hints.level1Name?.trim() && !sel.agencyId) {
+      sel.agencyName = hints.level1Name.trim()
     }
-    locks.agency = a.hadHint && !!a.node
+    locks.agency = Boolean(a.node || (hints.level1Name?.trim() && sel.agencyName))
   }
 
   if (sel.agencyId && pools.departments?.length) {
@@ -663,8 +775,10 @@ export function applyCidHintsToAdminOrgSelection(
         sel.subDivisionId = ''
         sel.subDivisionName = ''
       }
+    } else if (!d.node && hints.level2Name?.trim() && !sel.departmentId) {
+      sel.departmentName = hints.level2Name.trim()
     }
-    locks.department = d.hadHint && !!d.node
+    locks.department = Boolean(d.node || (hints.level2Name?.trim() && sel.departmentName))
   }
 
   if (sel.departmentId && pools.divisions?.length) {
@@ -676,28 +790,27 @@ export function applyCidHintsToAdminOrgSelection(
         sel.subDivisionId = ''
         sel.subDivisionName = ''
       }
+    } else if (!v.node && hints.level3Name?.trim() && !sel.divisionId) {
+      sel.divisionName = hints.level3Name.trim()
     }
-    locks.division = v.hadHint && !!v.node
+    locks.division = Boolean(v.node || (hints.level3Name?.trim() && sel.divisionName))
   }
 
-  if (sel.divisionId && pools.subDivisions?.length) {
+  if ((sel.divisionId || sel.divisionName) && pools.subDivisions?.length) {
     const level4Id =
       hints.level4Id?.trim() && hints.level4Id.trim() !== '0' ? hints.level4Id : undefined
     let sub = resolveOrgTierFromPool(level4Id, hints.level4Name, pools.subDivisions)
-    const subHinted = Boolean(
-      level4Id ||
-        hints.level4Name?.trim() ||
-        hints.subGroupId?.trim() ||
-        hints.subGroupName?.trim(),
-    )
+    const subNameHint = hints.level4Name?.trim() || hints.subGroupName?.trim() || ''
     if (!sub.node && (hints.subGroupId?.trim() || hints.subGroupName?.trim())) {
       sub = resolveOrgTierFromPool(hints.subGroupId, hints.subGroupName, pools.subDivisions)
     }
     if (sub.node && (!current.subDivisionId || current.subDivisionId === sub.node.id)) {
       sel.subDivisionId = sub.node.id
       sel.subDivisionName = sub.node.name
+    } else if (!sub.node && subNameHint && !sel.subDivisionId) {
+      sel.subDivisionName = subNameHint
     }
-    locks.subDivision = subHinted && !!sub.node
+    locks.subDivision = Boolean(sub.node || (subNameHint && sel.subDivisionName))
   }
 
   return { selection: sel, locks }

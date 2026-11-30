@@ -1,7 +1,7 @@
 import type { WorkOrderStatus } from '@/features/maintenance/lib/maintenance-mock-data'
 
 /** Minor work orders at or above this total require MTO escalation instead of approval. */
-export const MTO_MINOR_ESCALATION_THRESHOLD = 50_000
+export const MTO_MINOR_ESCALATION_THRESHOLD = 50000
 
 export function resolveMaintenanceTypeKind(
   typeLabel: string,
