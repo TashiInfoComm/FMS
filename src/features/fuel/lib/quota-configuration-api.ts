@@ -572,7 +572,7 @@ export async function resolveQuotaOrgScopeOptions(
 
 export async function fetchFuelTypeOptions(): Promise<MasterOption[]> {
   const payload = await apiGet<unknown>(
-    `/master/fuel-types?active=true&page=1&page_size=${PAGE_SIZE}&code=&search=`,
+    `/master/fuel-types?active=true&page=1&page_size=${PAGE_SIZE}&code=&search=&sort_by=name&sort_order=asc`,
   )
   return recordsToIdNameOptions(extractMasterList(payload))
 }

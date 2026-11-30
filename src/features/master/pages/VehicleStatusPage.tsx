@@ -131,7 +131,7 @@ function listPath(
   pageSize: number,
 ) {
   const q = encodeURIComponent(search.trim());
-  return `${endpoint}?page=${page}&page_size=${pageSize}&code=&search=${q}`;
+  return `${endpoint}?page=${page}&page_size=${pageSize}&code=&search=${q}&sort_by=name&sort_order=asc`;
 }
 
 function buildPayload(values: FormValues, active: boolean) {

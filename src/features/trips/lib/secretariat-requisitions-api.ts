@@ -909,7 +909,7 @@ function isActiveMasterItem(record: ApiRecord): boolean {
 
 /** Checklist items from `/master/item-names` (page size 100). */
 export async function fetchSecretariatChecklistItems(): Promise<SecretariatChecklistItem[]> {
-  const payload = await apiGet<unknown>('/master/item-names?page=1&page_size=100&code=&search=')
+  const payload = await apiGet<unknown>('/master/item-names?page=1&page_size=100&code=&search=&sort_by=name&sort_order=asc')
   return toArray(payload)
     .filter(isActiveMasterItem)
     .map((record) => {

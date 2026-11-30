@@ -104,7 +104,7 @@ function buildStatusPayload(row: CheckListItemRow, active: boolean) {
 
 function listPath(search: string, page: number, pageSize: number) {
   const q = encodeURIComponent(search.trim())
-  return `/master/item-names?page=${page}&page_size=${pageSize}&code=&search=${q}`
+  return `/master/item-names?page=${page}&page_size=${pageSize}&code=&search=${q}&sort_by=name&sort_order=asc`
 }
 
 /** Paginated CRUD for checklist items (`/master/item-names`). */

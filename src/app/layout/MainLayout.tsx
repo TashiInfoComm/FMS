@@ -1,7 +1,7 @@
 // Defines the main application layout, navigation, and user menu.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, LogOut, Menu, User, X } from "lucide-react";
-import { Link, Outlet, useLocation, useNavigate } from "react-router-dom";
+import { Link, Outlet, useLocation } from "react-router-dom";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -13,9 +13,13 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
-import { clearCurrentProfileQueryCache } from "@/lib/query-client";
+import {
+  clearAppQueryCache,
+  rememberLogoutNotice,
+} from "@/lib/query-client";
 import { useUserStore } from "@/services/user-store";
 import layoutLogoImage from "@/assets/layout_logo.png";
+import { requestLogout } from "@/features/auth/lib/logout-api";
 import { MenuLucideIcon } from "@/features/modules/components/MenuLucideIcon";
 import {
   normalizeFrontendRoute,
@@ -34,7 +38,7 @@ import {
 } from "@/shared/hooks/useRolePermissionsDetail";
 import { formatRealmRoleDisplayName } from "@/shared/lib/format-realm-role-display";
 import { notifyRolePreferenceChanged } from "@/shared/lib/realm-role-mapping";
-import { showSuccessToast } from "@/shared/lib/toast";
+import { showErrorToast } from "@/shared/lib/toast";
 
 function hasMenuRoute(route: string | undefined) {
   return (route?.trim() ?? "") !== "";
@@ -42,7 +46,6 @@ function hasMenuRoute(route: string | undefined) {
 
 export function MainLayout() {
   const location = useLocation();
-  const navigate = useNavigate();
   const authenticated = useUserStore((state) => state.authenticated);
   const {
     role,
@@ -58,6 +61,7 @@ export function MainLayout() {
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [expandedSection, setExpandedSection] = useState<string | null>(null);
   const [isLogoutDialogOpen, setIsLogoutDialogOpen] = useState(false);
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [isProfileMenuOpen, setIsProfileMenuOpen] = useState(false);
   const profileMenuRef = useRef<HTMLDivElement>(null);
   const RoleIcon = ROLE_ICON;
@@ -158,15 +162,38 @@ export function MainLayout() {
     setExpandedSection((prev) => (prev === id ? null : id));
   };
 
-  const logout = () => {
+  const completeLogout = () => {
     clearSession();
-    clearCurrentProfileQueryCache();
+    clearAppQueryCache();
     localStorage.removeItem("fms-current-profile");
     localStorage.removeItem("fms-role");
     localStorage.removeItem("fms-permissions");
     notifyRolePreferenceChanged();
-    showSuccessToast("You have been logged out successfully");
-    navigate("/login");
+    rememberLogoutNotice("You have been logged out successfully");
+    // Full document load so the next login cannot reuse this tab's cached lists.
+    window.location.replace("/login");
+  };
+
+  const logout = async () => {
+    const refreshToken =
+      useUserStore.getState().refreshToken ??
+      localStorage.getItem("fms-refresh-token");
+
+    if (!refreshToken) {
+      showErrorToast("Unable to logout: missing refresh token");
+      return;
+    }
+
+    setIsLoggingOut(true);
+    try {
+      await requestLogout({ refresh_token: refreshToken });
+      setIsLogoutDialogOpen(false);
+      completeLogout();
+    } catch (error) {
+      showErrorToast(error, "Logout failed");
+    } finally {
+      setIsLoggingOut(false);
+    }
   };
 
   const renderNavigation = () => {
@@ -441,7 +468,13 @@ export function MainLayout() {
         </main>
       </div>
 
-      <Dialog open={isLogoutDialogOpen} onOpenChange={setIsLogoutDialogOpen}>
+      <Dialog
+        open={isLogoutDialogOpen}
+        onOpenChange={(open) => {
+          if (isLoggingOut) return;
+          setIsLogoutDialogOpen(open);
+        }}
+      >
         <DialogContent className="max-w-md" showCloseButton={false}>
           <DialogHeader>
             <DialogTitle>Confirm Logout</DialogTitle>
@@ -452,17 +485,13 @@ export function MainLayout() {
           <DialogFooter className="border-t-0 bg-transparent p-2 pt-2">
             <Button
               variant="outline"
+              disabled={isLoggingOut}
               onClick={() => setIsLogoutDialogOpen(false)}
             >
               Cancel
             </Button>
-            <Button
-              onClick={() => {
-                setIsLogoutDialogOpen(false);
-                logout();
-              }}
-            >
-              Logout
+            <Button disabled={isLoggingOut} onClick={() => void logout()}>
+              {isLoggingOut ? "Logging out..." : "Logout"}
             </Button>
           </DialogFooter>
         </DialogContent>

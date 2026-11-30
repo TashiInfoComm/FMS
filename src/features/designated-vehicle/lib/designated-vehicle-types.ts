@@ -5,6 +5,9 @@ export const VEHICLE_DESIGNATED_TYPES = [
   'SECRETARIAT',
   'PROTOCOL',
   'UTILITY',
+  'PRESIDENT',
+  'DIRECTOR',
+  'DIRECTOR_GENERAL',
 ] as const
 
 export type VehicleDesignatedType = (typeof VEHICLE_DESIGNATED_TYPES)[number]
@@ -18,6 +21,13 @@ export const VEHICLE_DESIGNATED_TYPE_OPTIONS: {
   { value: 'SECRETARIAT', label: 'Secretariat', searchText: 'SECRETARIAT Secretariat' },
   { value: 'PROTOCOL', label: 'Protocol', searchText: 'PROTOCOL Protocol' },
   { value: 'UTILITY', label: 'Utility', searchText: 'UTILITY Utility' },
+  { value: 'PRESIDENT', label: 'President', searchText: 'PRESIDENT President' },
+  { value: 'DIRECTOR', label: 'Director', searchText: 'DIRECTOR Director' },
+  {
+    value: 'DIRECTOR_GENERAL',
+    label: 'Director General',
+    searchText: 'DIRECTOR_GENERAL Director General',
+  },
 ]
 
 export function isVehicleDesignatedType(value: string): value is VehicleDesignatedType {

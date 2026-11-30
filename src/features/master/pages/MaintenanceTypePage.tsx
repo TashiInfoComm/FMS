@@ -88,7 +88,7 @@ function buildStatusPayload(row: MaintenanceTypeRow, active: boolean) {
 
 function listPath(search: string, page: number, pageSize: number) {
   const q = encodeURIComponent(search.trim())
-  return `/master/maintenance-types?page=${page}&page_size=${pageSize}&code=&search=${q}`
+  return `/master/maintenance-types?page=${page}&page_size=${pageSize}&code=&search=${q}&sort_by=name&sort_order=asc`
 }
 
 /** Paginated CRUD for maintenance types (shared master-page implementation). */

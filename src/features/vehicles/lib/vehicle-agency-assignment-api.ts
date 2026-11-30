@@ -132,7 +132,7 @@ function toOrgNode(
 /** Agencies only (`GET /master/agencies`) for first-tier selector. */
 export async function fetchAdminAgencyGroupNodes(): Promise<AdminGroupNode[]> {
   const payload = await apiGet<unknown>(
-    `/master/agencies?active=true&page_size=${PAGE_SIZE}&page=1&search=`,
+    `/master/agencies?active=true&page_size=${PAGE_SIZE}&page=1&search=&sort_by=name&sort_order=asc`,
   )
   return mapAgencyRows(extractMasterList(payload)).map((row) =>
     toOrgNode(row.id, row.name, null, row.code),
@@ -148,7 +148,7 @@ export async function fetchAdminDepartmentGroupNodes(
   const parentAgencyId = agencyId.trim()
   if (!code || !parentAgencyId) return []
   const payload = await apiGet<unknown>(
-    `/master/agencies/${encodeURIComponent(code)}/departments?active=true&page_size=${PAGE_SIZE}&page=1&search=`,
+    `/master/agencies/${encodeURIComponent(code)}/departments?active=true&page_size=${PAGE_SIZE}&page=1&search=&sort_by=name&sort_order=asc`,
   )
   return mapDepartmentRows(extractMasterList(payload), parentAgencyId).map((row) =>
     toOrgNode(row.id, row.name, parentAgencyId, row.code),
@@ -164,7 +164,7 @@ export async function fetchAdminDivisionGroupNodes(
   const parentDepartmentId = departmentId.trim()
   if (!code || !parentDepartmentId) return []
   const payload = await apiGet<unknown>(
-    `/master/departments/${encodeURIComponent(code)}/divisions?active=true&page_size=${PAGE_SIZE}&page=1&search=`,
+    `/master/departments/${encodeURIComponent(code)}/divisions?active=true&page_size=${PAGE_SIZE}&page=1&search=&sort_by=name&sort_order=asc`,
   )
   return mapDivisionRows(extractMasterList(payload), parentDepartmentId).map((row) =>
     toOrgNode(row.id, row.name, parentDepartmentId, row.code),
@@ -180,7 +180,7 @@ export async function fetchAdminSubDivisionGroupNodes(
   const parentDivisionId = divisionId.trim()
   if (!code || !parentDivisionId) return []
   const payload = await apiGet<unknown>(
-    `/master/divisions/${encodeURIComponent(code)}/sub-divisions?active=true&page_size=${PAGE_SIZE}&page=1&search=`,
+    `/master/divisions/${encodeURIComponent(code)}/sub-divisions?active=true&page_size=${PAGE_SIZE}&page=1&search=&sort_by=name&sort_order=asc`,
   )
   return mapSubDivisionRows(extractMasterList(payload), parentDivisionId).map((row) =>
     toOrgNode(row.id, row.name, parentDivisionId, row.code),
@@ -224,10 +224,10 @@ export function masterDataToIdNameRecord(
 
 export async function fetchVehicleAgencyAssignmentMasterData(): Promise<VehicleAgencyAssignmentMasterData> {
   const [agenciesPayload, departmentsPayload, divisionsPayload, subDivisionsPayload] = await Promise.all([
-    apiGet<unknown>(`/master/agencies?active=true&page_size=${PAGE_SIZE}&page=1&search=`),
-    apiGet<unknown>(`/master/departments?active=true&page_size=${PAGE_SIZE}&page=1&code=&search=`),
-    apiGet<unknown>(`/master/divisions?active=true&page_size=${PAGE_SIZE}&page=1&search=`),
-    apiGet<unknown>(`/master/sub-divisions?active=true&page_size=${PAGE_SIZE}&page=1&search=`),
+    apiGet<unknown>(`/master/agencies?active=true&page_size=${PAGE_SIZE}&page=1&search=&sort_by=name&sort_order=asc`),
+    apiGet<unknown>(`/master/departments?active=true&page_size=${PAGE_SIZE}&page=1&code=&search=&sort_by=name&sort_order=asc`),
+    apiGet<unknown>(`/master/divisions?active=true&page_size=${PAGE_SIZE}&page=1&search=&sort_by=name&sort_order=asc`),
+    apiGet<unknown>(`/master/sub-divisions?active=true&page_size=${PAGE_SIZE}&page=1&search=&sort_by=name&sort_order=asc`),
   ])
 
   return {

@@ -2,7 +2,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation } from "@tanstack/react-query";
 import { Eye, EyeOff } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { Link, useNavigate } from "react-router-dom";
 import { z } from "zod";
@@ -22,7 +22,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { requestForgotPassword } from "@/features/auth/lib/forgot-password-api";
-import { clearCurrentProfileQueryCache, queryClient } from "@/lib/query-client";
+import { consumeLogoutNotice, queryClient } from "@/lib/query-client";
 import { apiGet, apiPost } from "@/services/apiClient";
 import { useUserStore } from "@/services/user-store";
 import { showErrorToast, showSuccessToast } from "@/shared/lib/toast";
@@ -83,6 +83,11 @@ export function LoginPage() {
   const [forgotPasswordUsername, setForgotPasswordUsername] = useState("");
   const setAuthSession = useUserStore((state) => state.setAuthSession);
   const setUser = useUserStore((state) => state.setUser);
+
+  useEffect(() => {
+    const message = consumeLogoutNotice();
+    if (message) showSuccessToast(message);
+  }, []);
 
   const {
     register,
@@ -180,8 +185,8 @@ export function LoginPage() {
       let profile: Record<string, unknown> | null = null;
       setIsFetchingProfile(true);
       try {
-        // Must not reuse another user's cached `/auth/me` (same key, no token in queryKey).
-        clearCurrentProfileQueryCache();
+        // Drop the previous user's cached lists before storing this session.
+        queryClient.clear();
         // Warm the current-profile cache right after login for role/permission-driven UI.
         const profileResponse = await apiGet<ProfileResponse>("/auth/me");
         queryClient.setQueryData(["current-profile"], profileResponse);

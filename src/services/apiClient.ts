@@ -1,5 +1,5 @@
 // Centralizes authenticated HTTP requests to the backend API.
-import { clearCurrentProfileQueryCache } from "@/lib/query-client";
+import { clearAppQueryCache } from "@/lib/query-client";
 import { useApiLoadingStore } from "@/services/api-loading-store";
 import { useUserStore } from "@/services/user-store";
 import { extractApiErrorMessageFromPayload } from "@/shared/lib/api-error";
@@ -165,7 +165,7 @@ async function handleUnauthorized() {
   } catch {
     /* zustand unavailable in rare test/ssr cases */
   }
-  clearCurrentProfileQueryCache();
+  clearAppQueryCache();
   localStorage.removeItem("fms-current-profile");
   localStorage.removeItem("fms-role");
   localStorage.removeItem("fms-permissions");

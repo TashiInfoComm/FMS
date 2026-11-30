@@ -41,7 +41,7 @@ function mapMasterOptions(payload: unknown): MaintenanceMasterOption[] {
 
 export async function fetchMaintenanceTypes(): Promise<MaintenanceMasterOption[]> {
   const payload = await apiGet<unknown>(
-    `/master/maintenance-types?active=true&page=1&page_size=${PAGE_SIZE}&code=&search=`,
+    `/master/maintenance-types?active=true&page=1&page_size=${PAGE_SIZE}&code=&search=&sort_by=name&sort_order=asc`,
   )
   return mapMasterOptions(payload)
 }
@@ -60,7 +60,7 @@ export async function fetchProblemCategoriesByMaintenanceTypeId(
   if (!maintenanceTypeCode) return []
 
   const payload = await apiGet<unknown>(
-    `/master/problem-categories/by-maintenance-type/${encodeURIComponent(maintenanceTypeCode)}?page=1&page_size=${PAGE_SIZE}&search=`,
+    `/master/problem-categories/by-maintenance-type/${encodeURIComponent(maintenanceTypeCode)}?page=1&page_size=${PAGE_SIZE}&search=&sort_by=name&sort_order=asc`,
   )
   return mapMasterOptions(payload)
 }

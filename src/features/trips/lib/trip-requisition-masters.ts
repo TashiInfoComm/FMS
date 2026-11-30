@@ -66,11 +66,11 @@ export type TripRequisitionMasterLists = {
 
 export async function fetchTripRequisitionMasterLists(): Promise<TripRequisitionMasterLists> {
   const [tripTypesPayload, purposesPayload, vehicleTypesPayload] = await Promise.all([
-    apiGet<unknown>(`/master/trip-types?active=true&page=1&page_size=${PAGE_SIZE}&code=&search=`),
+    apiGet<unknown>(`/master/trip-types?active=true&page=1&page_size=${PAGE_SIZE}&code=&search=&sort_by=name&sort_order=asc`),
     apiGet<unknown>(
-      `/master/journey-purposes?active=true&page=1&page_size=${PAGE_SIZE}&code=&search=`,
+      `/master/journey-purposes?active=true&page=1&page_size=${PAGE_SIZE}&code=&search=&sort_by=name&sort_order=asc`,
     ),
-    apiGet<unknown>(`/master/vehicle-categories?active=true&page=1&page_size=${PAGE_SIZE}&code=&search=`),
+    apiGet<unknown>(`/master/vehicle-categories?active=true&page=1&page_size=${PAGE_SIZE}&code=&search=&sort_by=name&sort_order=asc`),
   ])
 
   return {

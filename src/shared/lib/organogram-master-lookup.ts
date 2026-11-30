@@ -200,7 +200,7 @@ async function fetchMasterRecordsPaginated(resourcePath: string): Promise<ApiRec
 
   while (page <= 50) {
     const payload = await apiGet<unknown>(
-      `${base}?page=${page}&page_size=${MASTER_PAGE_SIZE}&search=`,
+      `${base}?page=${page}&page_size=${MASTER_PAGE_SIZE}&search=&sort_by=name&sort_order=asc`,
     )
     const batch = extractMasterList(payload)
     if (batch.length === 0) break

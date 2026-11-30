@@ -60,7 +60,7 @@ function mapGewogRows(records: ApiRecord[]): GewogRow[] {
 /** Nested REST path: gewogs scoped under a dzongkhag. */
 function gewogListPath(dzongkhagId: string, search: string, page: number, pageSize: number) {
   const q = encodeURIComponent(search.trim())
-  return `/master/dzongkhags/${encodeURIComponent(dzongkhagId)}/gewogs?page=${page}&page_size=${pageSize}&code=&search=${q}`
+  return `/master/dzongkhags/${encodeURIComponent(dzongkhagId)}/gewogs?page=${page}&page_size=${pageSize}&code=&search=${q}&sort_by=name&sort_order=asc`
 }
 
 export function GewogListPage() {

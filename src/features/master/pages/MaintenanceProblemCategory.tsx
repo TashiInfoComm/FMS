@@ -81,7 +81,7 @@ function emptyValues(): FormValues {
 
 function listPath(maintenanceTypeCode: string, search: string, page: number, pageSize: number) {
   const q = encodeURIComponent(search.trim())
-  return `/master/problem-categories/by-maintenance-type/${encodeURIComponent(maintenanceTypeCode)}?page=${page}&page_size=${pageSize}&search=${q}`
+  return `/master/problem-categories/by-maintenance-type/${encodeURIComponent(maintenanceTypeCode)}?page=${page}&page_size=${pageSize}&search=${q}&sort_by=name&sort_order=asc`
 }
 
 function buildPayload(raw: FormValues, maintenanceTypeId: string) {

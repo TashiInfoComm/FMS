@@ -81,7 +81,7 @@ export function extractHierarchyList(payload: unknown): ApiRecord[] {
 
 export function agencyListPath(search: string, page: number, pageSize: number) {
   const q = encodeURIComponent(search.trim())
-  return `/master/agencies?page=${page}&page_size=${pageSize}&search=${q}`
+  return `/master/agencies?page=${page}&page_size=${pageSize}&search=${q}&sort_by=name&sort_order=asc`
 }
 
 export function departmentListPath(
@@ -91,7 +91,7 @@ export function departmentListPath(
   pageSize: number,
 ) {
   const q = encodeURIComponent(search.trim())
-  return `/master/agencies/${encodeURIComponent(agencyCode)}/departments?page=${page}&page_size=${pageSize}&search=${q}`
+  return `/master/agencies/${encodeURIComponent(agencyCode)}/departments?page=${page}&page_size=${pageSize}&search=${q}&sort_by=name&sort_order=asc`
 }
 
 export function divisionListPath(
@@ -101,7 +101,7 @@ export function divisionListPath(
   pageSize: number,
 ) {
   const q = encodeURIComponent(search.trim())
-  return `/master/departments/${encodeURIComponent(departmentCode)}/divisions?page=${page}&page_size=${pageSize}&search=${q}`
+  return `/master/departments/${encodeURIComponent(departmentCode)}/divisions?page=${page}&page_size=${pageSize}&search=${q}&sort_by=name&sort_order=asc`
 }
 
 export function subDivisionListPath(
@@ -111,7 +111,7 @@ export function subDivisionListPath(
   pageSize: number,
 ) {
   const q = encodeURIComponent(search.trim())
-  return `/master/divisions/${encodeURIComponent(divisionCode)}/sub-divisions?page=${page}&page_size=${pageSize}&search=${q}`
+  return `/master/divisions/${encodeURIComponent(divisionCode)}/sub-divisions?page=${page}&page_size=${pageSize}&search=${q}&sort_by=name&sort_order=asc`
 }
 
 export function hierarchyBasePath(tab: AgencyHierarchyTab) {
@@ -404,7 +404,9 @@ function extractHandlerRecords(payload: unknown): ApiRecord[] {
 }
 
 export async function fetchDesignatedVehicleHandlers(): Promise<DesignatedVehicleHandler[]> {
-  const payload = await apiGet<unknown>('/master/designated-vehicle-handler')
+  const payload = await apiGet<unknown>(
+    '/master/designated-vehicle-handler?sort_by=name&sort_order=asc',
+  )
   return extractHandlerRecords(payload)
     .map(mapDesignatedVehicleHandler)
     .filter((handler): handler is DesignatedVehicleHandler => handler !== null)

@@ -185,7 +185,7 @@ function buildPayload(input: {
 
 function listPath(search: string, page: number, pageSize: number) {
   const q = encodeURIComponent(search.trim())
-  return `/master/vehicle-emissions?page=${page}&page_size=${pageSize}&code=&search=${q}`
+  return `/master/vehicle-emissions?page=${page}&page_size=${pageSize}&code=&search=${q}&sort_by=name&sort_order=asc`
 }
 
 /** Paginated CRUD for vehicle emission renewal amounts (`/master/vehicle-emissions`). */
@@ -208,7 +208,7 @@ function VehicleEmissionRenewalAmount() {
     queryKey: ['master-vehicle-categories', 'emission-amount'],
     queryFn: async () => {
       const payload = await apiGet<unknown>(
-        '/master/vehicle-categories?active=true&page=1&page_size=100&code=&search=',
+        '/master/vehicle-categories?active=true&page=1&page_size=100&code=&search=&sort_by=name&sort_order=asc',
       )
       return toArray(payload)
     },

@@ -72,7 +72,7 @@ function recordsToVehicleTypeOptions(records: ApiRecord[]): EmergencyMasterOptio
 /** Active agencies for single-select (`GET /master/agencies`). */
 export async function fetchEmergencyAgencyOptions(): Promise<EmergencyMasterOption[]> {
   const payload = await apiGet<unknown>(
-    `/master/agencies?active=true&page=1&page_size=${PAGE_SIZE}&search=`,
+    `/master/agencies?active=true&page=1&page_size=${PAGE_SIZE}&search=&sort_by=name&sort_order=asc`,
   )
   return recordsToIdNameOptions(extractMasterList(payload))
 }
@@ -80,7 +80,7 @@ export async function fetchEmergencyAgencyOptions(): Promise<EmergencyMasterOpti
 /** Active vehicle types for multi-select (`GET /master/vehicle-types`). */
 export async function fetchEmergencyVehicleTypeOptions(): Promise<EmergencyMasterOption[]> {
   const payload = await apiGet<unknown>(
-    `/master/vehicle-types?active=true&page=1&page_size=${PAGE_SIZE}&code=&search=`,
+    `/master/vehicle-types?active=true&page=1&page_size=${PAGE_SIZE}&code=&search=&sort_by=name&sort_order=asc`,
   )
   return recordsToVehicleTypeOptions(extractMasterList(payload))
 }

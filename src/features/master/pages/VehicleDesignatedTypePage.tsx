@@ -105,7 +105,7 @@ function buildStatusPayload(row: UsageTypeRow, active: boolean) {
 
 function listPath(search: string, page: number, pageSize: number) {
   const q = encodeURIComponent(search.trim())
-  return `/master/usage-types?page=${page}&page_size=${pageSize}&code=&search=${q}`
+  return `/master/usage-types?page=${page}&page_size=${pageSize}&code=&search=${q}&sort_by=name&sort_order=asc`
 }
 
 /** Paginated CRUD for vehicle designated usage types (`/master/usage-types`). */

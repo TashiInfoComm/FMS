@@ -586,11 +586,11 @@ export default function RenewalApplicationViewPage() {
                       showPaidDetails={showPaidDetails}
                       receiptLoading={
                         openReceiptMutation.isPending &&
-                        openReceiptMutation.variables?.documentId === item.id
+                        openReceiptMutation.variables?.documentId === item.documentTypeId
                       }
                       onOpenReceipt={(fileName) => {
                         openReceiptMutation.mutate({
-                          documentId: item.id,
+                          documentId: item.documentTypeId,
                           fileName,
                           targetWindow: preOpenBrowserTab(),
                         })

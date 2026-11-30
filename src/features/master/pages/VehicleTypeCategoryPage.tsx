@@ -184,7 +184,7 @@ function listPath(
   pageSize: number,
 ) {
   const q = encodeURIComponent(search.trim());
-  return `${basePath}?page=${page}&page_size=${pageSize}&code=&search=${q}`;
+  return `${basePath}?page=${page}&page_size=${pageSize}&code=&search=${q}&sort_by=name&sort_order=asc`;
 }
 
 type MasterSectionProps = {
@@ -236,7 +236,9 @@ function MasterSection({
   const vehicleCategoryQuery = useQuery({
     queryKey: ["master-vehicle-categories"],
     queryFn: async () => {
-      const payload = await apiGet<unknown>("/master/vehicle-categories");
+      const payload = await apiGet<unknown>(
+        "/master/vehicle-categories?sort_by=name&sort_order=asc",
+      );
       return toArray(payload);
     },
     enabled: isVehicleType,
@@ -245,7 +247,9 @@ function MasterSection({
   const assetNamesQuery = useQuery({
     queryKey: ["master-asset-names"],
     queryFn: async () => {
-      const payload = await apiGet<unknown>("/master/asset-names");
+      const payload = await apiGet<unknown>(
+        "/master/asset-names?sort_by=name&sort_order=asc",
+      );
       return parseAssetNames(payload);
     },
     enabled: isVehicleType,

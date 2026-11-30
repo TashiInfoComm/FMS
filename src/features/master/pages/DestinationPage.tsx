@@ -80,7 +80,7 @@ function buildStatusPayload(row: DestinationRow, active: boolean) {
 
 function listPath(search: string, page: number, pageSize: number) {
   const q = encodeURIComponent(search.trim())
-  return `/master/destinations?page=${page}&page_size=${pageSize}&code=&search=${q}`
+  return `/master/destinations?page=${page}&page_size=${pageSize}&code=&search=${q}&sort_by=name&sort_order=asc`
 }
 
 /**

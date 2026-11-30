@@ -74,7 +74,7 @@ function categoryTypesPath(
   pageSize: number,
 ) {
   const q = encodeURIComponent(search.trim());
-  return `/master/vehicle-types/category/${encodeURIComponent(code)}?page=${page}&page_size=${pageSize}&code=&search=${q}`;
+  return `/master/vehicle-types/category/${encodeURIComponent(code)}?page=${page}&page_size=${pageSize}&code=&search=${q}&sort_by=name&sort_order=asc`;
 }
 
 export function VehicleCategoryDetailPage() {

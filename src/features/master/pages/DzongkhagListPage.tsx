@@ -64,7 +64,7 @@ function mapDzongkhagRows(records: ApiRecord[]): DzongkhagRow[] {
 /** Builds the list endpoint query string (server search + pagination). */
 function dzongkhagListPath(search: string, page: number, pageSize: number) {
   const q = encodeURIComponent(search.trim())
-  return `/master/dzongkhags?active=true&page=${page}&page_size=${pageSize}&code=&search=${q}`
+  return `/master/dzongkhags?active=true&page=${page}&page_size=${pageSize}&code=&search=${q}&sort_by=name&sort_order=asc`
 }
 
 export function DzongkhagListPage() {

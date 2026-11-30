@@ -38,7 +38,7 @@ function recordsToOptions(records: ApiRecord[]): ReportAgencyOption[] {
 /** Active agencies for report Agency filters (`GET /master/agencies`). */
 export async function fetchReportAgencyOptions(): Promise<ReportAgencyOption[]> {
   const payload = await apiGet<unknown>(
-    `/master/agencies?active=true&page=1&page_size=${PAGE_SIZE}&search=`,
+    `/master/agencies?active=true&page=1&page_size=${PAGE_SIZE}&search=&sort_by=name&sort_order=asc`,
   )
   return recordsToOptions(extractMasterList(payload))
 }

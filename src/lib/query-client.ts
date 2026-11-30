@@ -11,7 +11,20 @@ export const queryClient = new QueryClient({
   },
 })
 
-/** Drop cached `/auth/me` so the next fetch matches the active session (avoid stale user in localStorage). */
-export function clearCurrentProfileQueryCache() {
-  queryClient.removeQueries({ queryKey: ['current-profile'] })
+/** Drop every cached query so the next signed-in user cannot see the previous user's lists. */
+export function clearAppQueryCache() {
+  queryClient.clear()
+}
+
+const LOGOUT_NOTICE_KEY = 'fms-logout-notice'
+
+export function rememberLogoutNotice(message: string) {
+  sessionStorage.setItem(LOGOUT_NOTICE_KEY, message)
+}
+
+export function consumeLogoutNotice(): string | null {
+  const message = sessionStorage.getItem(LOGOUT_NOTICE_KEY)
+  if (!message) return null
+  sessionStorage.removeItem(LOGOUT_NOTICE_KEY)
+  return message
 }

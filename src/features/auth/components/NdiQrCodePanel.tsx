@@ -10,7 +10,7 @@ import {
   postNdiCheckCallbackResponse,
   type NdiProofIntent,
 } from "@/features/auth/lib/ndi-proof-request-api";
-import { clearCurrentProfileQueryCache, queryClient } from "@/lib/query-client";
+import { queryClient } from "@/lib/query-client";
 import { apiGet } from "@/services/apiClient";
 import { useUserStore } from "@/services/user-store";
 import { Loader } from "@/shared/components/Loader";
@@ -125,7 +125,7 @@ export function NdiQrCodePanel({ intent }: Props) {
             });
             setCallbackUi({ phase: "loading-profile" });
             try {
-              clearCurrentProfileQueryCache();
+              queryClient.clear();
               const profileResponse = await apiGet<ProfileResponse>("/auth/me");
               queryClient.setQueryData(["current-profile"], profileResponse);
               const profile = pickProfileFromMeResponse(profileResponse);

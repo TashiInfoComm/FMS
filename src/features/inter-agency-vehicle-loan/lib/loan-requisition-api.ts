@@ -1225,7 +1225,7 @@ export async function submitLendingHeadDecision(
 }
 
 export async function fetchChecklistItemOptions(): Promise<ChecklistItemOption[]> {
-  const payload = await apiGet<unknown>('/master/item-names?page=1&page_size=200&code=&search=')
+  const payload = await apiGet<unknown>('/master/item-names?page=1&page_size=200&code=&search=&sort_by=name&sort_order=asc')
   const records = extractMasterList(payload)
   return records
     .map((record) => {

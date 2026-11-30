@@ -75,7 +75,7 @@ function recordsToVehicleCategoryOptions(records: ApiRecord[]): VehicleCategoryO
 /** Active vehicle categories only — single master endpoint. */
 export async function fetchVehicleCategoryOptions(): Promise<VehicleCategoryOption[]> {
   const payload = await apiGet<unknown>(
-    `/master/vehicle-categories?active=true&page=1&page_size=${PAGE_SIZE}&code=&search=`,
+    `/master/vehicle-categories?active=true&page=1&page_size=${PAGE_SIZE}&code=&search=&sort_by=name&sort_order=asc`,
   )
   return recordsToVehicleCategoryOptions(extractMasterList(payload))
 }
@@ -122,7 +122,7 @@ function recordsToAssetNameOptions(records: ApiRecord[]): MasterOption[] {
 /** Active asset names from master for the vehicle create/edit form. */
 export async function fetchVehicleAssetNameOptions(): Promise<MasterOption[]> {
   const payload = await apiGet<unknown>(
-    `/master/asset-names/full?active=true&page=1&page_size=${PAGE_SIZE}&code=&search=`,
+    `/master/asset-names/full?active=true&page=1&page_size=${PAGE_SIZE}&code=&search=&sort_by=name&sort_order=asc`,
   )
   return recordsToAssetNameOptions(extractMasterList(payload))
 }
@@ -158,7 +158,7 @@ export async function fetchVehicleTypesByCategoryCode(
   const code = categoryCode.trim()
   if (!code) return []
   const payload = await apiGet<unknown>(
-    `/master/vehicle-types/category/${encodeURIComponent(code)}?page=1&page_size=${PAGE_SIZE}&code=&search=`,
+    `/master/vehicle-types/category/${encodeURIComponent(code)}?page=1&page_size=${PAGE_SIZE}&code=&search=&sort_by=name&sort_order=asc`,
   )
   return recordsToVehicleTypeOptions(extractMasterList(payload))
 }
@@ -185,13 +185,13 @@ export async function fetchVehicleCreateMasterLists(): Promise<VehicleCreateMast
     insurancePayload,
     vehicleAssetNames,
   ] = await Promise.all([
-    apiGet<unknown>(`/master/vehicle-types?active=true&page=1&page_size=${PAGE_SIZE}&code=&search=`),
-    apiGet<unknown>(`/master/vehicle-categories?active=true&page=1&page_size=${PAGE_SIZE}&code=&search=`),
-    apiGet<unknown>(`/master/fuel-types?active=true&page=1&page_size=${PAGE_SIZE}&code=&search=`),
-    apiGet<unknown>(`/master/vehicle-statuses?page=1&page_size=${PAGE_SIZE}&code=&search=`),
-    apiGet<unknown>(`/master/vehicle-movement-statuses?active=true&page=1&page_size=${PAGE_SIZE}&code=&search=`),
-    apiGet<unknown>(`/master/agencies?active=true&page=1&page_size=${PAGE_SIZE}&search=`),
-    apiGet<unknown>(`/master/insurance-providers?active=true&page=1&page_size=${PAGE_SIZE}&code=&search=`),
+    apiGet<unknown>(`/master/vehicle-types?active=true&page=1&page_size=${PAGE_SIZE}&code=&search=&sort_by=name&sort_order=asc`),
+    apiGet<unknown>(`/master/vehicle-categories?active=true&page=1&page_size=${PAGE_SIZE}&code=&search=&sort_by=name&sort_order=asc`),
+    apiGet<unknown>(`/master/fuel-types?active=true&page=1&page_size=${PAGE_SIZE}&code=&search=&sort_by=name&sort_order=asc`),
+    apiGet<unknown>(`/master/vehicle-statuses?page=1&page_size=${PAGE_SIZE}&code=&search=&sort_by=name&sort_order=asc`),
+    apiGet<unknown>(`/master/vehicle-movement-statuses?active=true&page=1&page_size=${PAGE_SIZE}&code=&search=&sort_by=name&sort_order=asc`),
+    apiGet<unknown>(`/master/agencies?active=true&page=1&page_size=${PAGE_SIZE}&search=&sort_by=name&sort_order=asc`),
+    apiGet<unknown>(`/master/insurance-providers?active=true&page=1&page_size=${PAGE_SIZE}&code=&search=&sort_by=name&sort_order=asc`),
     fetchVehicleAssetNameOptions(),
   ])
 
