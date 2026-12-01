@@ -81,10 +81,12 @@ export function AgencyPage() {
   const [editingCode, setEditingCode] = useState<string | null>(null)
   const [handlesDesignatedVehicles, setHandlesDesignatedVehicles] = useState(false)
   const [selectedDeleteCode, setSelectedDeleteCode] = useState<string | null>(null)
-  const [syncJobId, setSyncJobId] = useState<string | null>(() =>
-    readStoredAgencyHierarchySyncJobId(),
-  )
+  const [syncJobId, setSyncJobId] = useState<string | null>(null)
   const sawSyncInProgressRef = useRef(false)
+
+  useEffect(() => {
+    clearStoredAgencyHierarchySyncJobId()
+  }, [])
   const queryClient = useQueryClient()
   const canSyncHierarchy = canUpdate || canCreate
 
@@ -193,19 +195,23 @@ export function AgencyPage() {
   const syncMutation = useMutation({
     mutationFn: syncAgencyHierarchy,
     onSuccess: (job) => {
-      storeAgencyHierarchySyncJobId(job.job_id)
-      setSyncJobId(job.job_id)
       if (isAgencyHierarchySyncCompleted(job.status)) {
         refreshAgencyListForCompletedSync(job.job_id, queryClient)
         showSuccessToast('Agency hierarchy synced successfully')
+        clearStoredAgencyHierarchySyncJobId()
+        setSyncJobId(null)
         return
       }
       if (isAgencyHierarchySyncFailed(job.status)) {
         showErrorToast('Agency hierarchy sync failed', {
           description: job.error ?? undefined,
         })
+        clearStoredAgencyHierarchySyncJobId()
+        setSyncJobId(null)
         return
       }
+      storeAgencyHierarchySyncJobId(job.job_id)
+      setSyncJobId(job.job_id)
       sawSyncInProgressRef.current = true
     },
     onError: (error) => {
@@ -244,15 +250,14 @@ export function AgencyPage() {
       if (refreshedNow && sawSyncInProgressRef.current) {
         showSuccessToast('Agency hierarchy synced successfully')
       }
-      sawSyncInProgressRef.current = false
-      return
-    }
-    if (sawSyncInProgressRef.current) {
-      sawSyncInProgressRef.current = false
+    } else if (sawSyncInProgressRef.current) {
       showErrorToast('Agency hierarchy sync failed', {
         description: syncStatusQuery.data?.error ?? undefined,
       })
     }
+    sawSyncInProgressRef.current = false
+    clearStoredAgencyHierarchySyncJobId()
+    setSyncJobId(null)
   }, [queryClient, syncJobId, syncStatus, syncStatusQuery.data?.error])
 
   const syncInProgress = syncMutation.isPending || isAgencyHierarchySyncInProgress(syncStatus)
@@ -653,12 +658,11 @@ export function AgencyPage() {
   )
 }
 
-function readStoredAgencyHierarchySyncJobId(): string | null {
+function clearStoredAgencyHierarchySyncJobId() {
   try {
-    const value = localStorage.getItem(AGENCY_HIERARCHY_SYNC_JOB_STORAGE_KEY)?.trim()
-    return value || null
+    localStorage.removeItem(AGENCY_HIERARCHY_SYNC_JOB_STORAGE_KEY)
   } catch {
-    return null
+    // Polling already stops when the in-memory job id is cleared.
   }
 }
 

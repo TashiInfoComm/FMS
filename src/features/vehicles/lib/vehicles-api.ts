@@ -761,7 +761,7 @@ export type VehicleSyncJob = {
   started_by: string | null
 }
 
-/** Persisted so a refresh can resume polling the same sync job. */
+/** Active vehicle sync job. Cleared when the job finishes; not restored on page load. */
 export const VEHICLE_SYNC_JOB_STORAGE_KEY = 'fms-vehicle-sync-job-id'
 
 /** Job id whose completed result has already refreshed the vehicle list. */

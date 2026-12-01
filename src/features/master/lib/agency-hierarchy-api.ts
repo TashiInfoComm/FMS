@@ -418,7 +418,7 @@ export type AgencyHierarchySyncJob = {
   error: string | null
 }
 
-/** Persisted so a refresh can resume polling the same agency hierarchy sync job. */
+/** Active agency hierarchy sync job. Cleared when the job finishes; not restored on page load. */
 export const AGENCY_HIERARCHY_SYNC_JOB_STORAGE_KEY = 'fms-agency-hierarchy-sync-job-id'
 
 /** Job id whose completed result has already refreshed the agency list. */

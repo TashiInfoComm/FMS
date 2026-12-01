@@ -1,6 +1,7 @@
 // Exposes permission-aware menu visibility and access helpers.
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 
 import { fetchUserSidebarMenus, menusEmbedSubMenuActions } from '@/features/modules/lib/menus-api'
 import { queryClient } from '@/lib/query-client'
@@ -33,6 +34,7 @@ export function useAccessControl() {
 
   const mappedApiRoles = useMemo(() => getMappedRolesFromUserProfile(userRecord), [userRecord])
 
+  const navigate = useNavigate()
   const [pinnedRole, setPinnedRole] = useState<Role | null>(() => readPinnedRoleFromStorage())
   const [isSwitchingRole, setIsSwitchingRole] = useState(false)
   const switchingRoleRef = useRef(false)
@@ -143,6 +145,7 @@ export function useAccessControl() {
         applyLocalRole(nextRole)
         // Open screens keep data for 60s; reload them under the refreshed token.
         void queryClient.invalidateQueries()
+        navigate('/dashboard', { replace: true })
         if (!refreshed) {
           showErrorToast('Role was updated, but the session could not be refreshed.')
         }

@@ -91,10 +91,12 @@ export function VehicleManagementPage() {
   const [trackedVehicle, setTrackedVehicle] = useState<VehicleListRow | null>(
     null,
   );
-  const [syncJobId, setSyncJobId] = useState<string | null>(() =>
-    readStoredVehicleSyncJobId(),
-  );
+  const [syncJobId, setSyncJobId] = useState<string | null>(null);
   const sawSyncInProgressRef = useRef(false);
+
+  useEffect(() => {
+    clearStoredVehicleSyncJobId();
+  }, []);
   const vehiclesQuery = useQuery({
     queryKey: [
       "vehicles",
@@ -161,19 +163,23 @@ export function VehicleManagementPage() {
   const syncMutation = useMutation({
     mutationFn: syncVehicles,
     onSuccess: (job) => {
-      storeVehicleSyncJobId(job.job_id);
-      setSyncJobId(job.job_id);
       if (isVehicleSyncCompleted(job.status)) {
         refreshVehicleListForCompletedSync(job.job_id, queryClient);
         showSuccessToast("Vehicles synced successfully");
+        clearStoredVehicleSyncJobId();
+        setSyncJobId(null);
         return;
       }
       if (isVehicleSyncFailed(job.status)) {
         showErrorToast("Vehicle sync failed", {
           description: job.error ?? undefined,
         });
+        clearStoredVehicleSyncJobId();
+        setSyncJobId(null);
         return;
       }
+      storeVehicleSyncJobId(job.job_id);
+      setSyncJobId(job.job_id);
       sawSyncInProgressRef.current = true;
     },
     onError: (err) => {
@@ -215,15 +221,14 @@ export function VehicleManagementPage() {
       if (refreshedNow && sawSyncInProgressRef.current) {
         showSuccessToast("Vehicles synced successfully");
       }
-      sawSyncInProgressRef.current = false;
-      return;
-    }
-    if (sawSyncInProgressRef.current) {
-      sawSyncInProgressRef.current = false;
+    } else if (sawSyncInProgressRef.current) {
       showErrorToast("Vehicle sync failed", {
         description: syncStatusQuery.data?.error ?? undefined,
       });
     }
+    sawSyncInProgressRef.current = false;
+    clearStoredVehicleSyncJobId();
+    setSyncJobId(null);
   }, [queryClient, syncJobId, syncStatus, syncStatusQuery.data?.error]);
 
   const syncInProgress =
@@ -584,12 +589,11 @@ export function VehicleManagementPage() {
   );
 }
 
-function readStoredVehicleSyncJobId(): string | null {
+function clearStoredVehicleSyncJobId() {
   try {
-    const value = localStorage.getItem(VEHICLE_SYNC_JOB_STORAGE_KEY)?.trim();
-    return value || null;
+    localStorage.removeItem(VEHICLE_SYNC_JOB_STORAGE_KEY);
   } catch {
-    return null;
+    // Polling already stops when the in-memory job id is cleared.
   }
 }
 
