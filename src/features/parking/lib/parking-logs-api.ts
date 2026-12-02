@@ -1,6 +1,7 @@
 import { fetchDesignatedOfficialVehicleOptions } from '@/features/fuel/lib/fuel-logs-api'
 import type { ApiRecord } from '@/features/user/lib/roles-api'
 import {
+  type ParkingLogAttachment,
   type ParkingLogListRow,
   type ParkingLogStatus,
 } from '@/features/parking/lib/parking-logs-mock-data'
@@ -45,20 +46,19 @@ export type ParkingClaimRow = {
   logs: ParkingLogListRow[]
 }
 
+export const MAX_PARKING_LOG_ATTACHMENTS = 5
+
 export type CreateParkingLogInput = {
   expenseDate: string
-  location: string
+  driverNotes: string
   amount: number
-  receiptFile: File
+  attachmentFiles: File[]
   vehicleId: string
 }
 
-export type UpdateParkingLogInput = {
-  expenseDate: string
-  location: string
-  amount: number
-  receiptFile?: File | null
-  vehicleId: string
+export type UpdateParkingLogInput = CreateParkingLogInput & {
+  /** Kept server paths. Omit the field when attachments are unchanged. */
+  retainedAttachmentPaths?: string[]
 }
 
 export type DriverVehicleOption = {
@@ -205,9 +205,84 @@ function pickNestedOrgLabel(
   return flat.includes('_') ? formatOrgLabel(flat) : flat
 }
 
-function mapParkingLogListRow(record: ApiRecord): ParkingLogListRow | null {
-  const id = pickScalar(record, ['id', 'log_id', 'logId', 'uuid'])
-  if (!id) return null
+function isHttpUrl(value: string): boolean {
+  return /^https?:\/\//i.test(value)
+}
+
+function mapAttachmentItem(item: unknown): ParkingLogAttachment | null {
+  if (typeof item === 'string') {
+    const path = item.trim()
+    if (!path) return null
+    return {
+      path,
+      url: isHttpUrl(path) ? path : undefined,
+      fileName: basenameFromPath(path) || 'Attachment',
+    }
+  }
+
+  if (!item || typeof item !== 'object' || Array.isArray(item)) return null
+  const record = item as ApiRecord
+  const path = pickScalar(record, [
+    'path',
+    'file_path',
+    'filePath',
+    'attachment_path',
+    'attachmentPath',
+    'object_key',
+    'objectKey',
+    'receipt_image_path',
+    'receiptImagePath',
+    'receipt_path',
+    'receiptPath',
+  ])
+  const url = pickScalar(record, [
+    'url',
+    'download_url',
+    'downloadUrl',
+    'receipt_url',
+    'receiptUrl',
+    'signed_url',
+    'signedUrl',
+    'file_url',
+    'fileUrl',
+  ])
+  const fileName =
+    pickScalar(record, ['file_name', 'fileName', 'name', 'original_name', 'originalName']) ||
+    basenameFromPath(path || url)
+  const resolvedPath = path || url
+  if (!resolvedPath && !fileName) return null
+  return {
+    path: resolvedPath,
+    url: url || (isHttpUrl(resolvedPath) ? resolvedPath : undefined),
+    fileName: fileName || 'Attachment',
+  }
+}
+
+function mapParkingLogAttachments(record: ApiRecord): ParkingLogAttachment[] {
+  const sources = [
+    record.attachment_paths,
+    record.attachmentPaths,
+    record.attachments,
+    record.receipts,
+    record.receipt_urls,
+    record.receiptUrls,
+  ]
+  const mapped: ParkingLogAttachment[] = []
+  const seen = new Set<string>()
+
+  for (const source of sources) {
+    if (!Array.isArray(source)) continue
+    for (const item of source) {
+      const attachment = mapAttachmentItem(item)
+      if (!attachment) continue
+      const key = `${attachment.path}|${attachment.url ?? ''}`
+      if (seen.has(key)) continue
+      seen.add(key)
+      mapped.push(attachment)
+    }
+  }
+
+  if (mapped.length > 0) return mapped
 
   const receiptUrl = pickScalar(record, ['receipt_url', 'receiptUrl'])
   const receiptPath = pickScalar(record, [
@@ -218,7 +293,24 @@ function mapParkingLogListRow(record: ApiRecord): ParkingLogListRow | null {
     'receipt_file_name',
     'receiptFileName',
   ])
-  const fileNameSource = receiptPath || receiptUrl
+  const fallback = mapAttachmentItem(
+    receiptPath || receiptUrl
+      ? {
+          path: receiptPath,
+          url: receiptUrl,
+          file_name: basenameFromPath(receiptPath || receiptUrl),
+        }
+      : null,
+  )
+  return fallback ? [fallback] : []
+}
+
+function mapParkingLogListRow(record: ApiRecord): ParkingLogListRow | null {
+  const id = pickScalar(record, ['id', 'log_id', 'logId', 'uuid'])
+  if (!id) return null
+
+  const attachments = mapParkingLogAttachments(record)
+  const primaryAttachment = attachments[0]
   const vehicleInfo = pickVehicleInfoBlock(record)
   const vehicleId =
     pickScalar(record, ['vehicle_id', 'vehicleId', 'assign_vehicle_id']) ||
@@ -229,6 +321,11 @@ function mapParkingLogListRow(record: ApiRecord): ParkingLogListRow | null {
     'vehicle_number',
     'vehicleNumber',
   ])
+  const vehicleMake = pickScalar(vehicleInfo ?? {}, ['make', 'vehicle_make', 'manufacturer'])
+  const vehicleModel = pickScalar(vehicleInfo ?? {}, ['model', 'vehicle_model'])
+  const vehicleMakeModel =
+    [vehicleMake, vehicleModel].filter(Boolean).join(' ').trim() ||
+    pickScalar(vehicleInfo ?? {}, ['make_model', 'makeModel', 'vehicle_name', 'vehicleName'])
   const returnedRemarks = pickScalar(record, [
     'returned_remarks',
     'returnedRemarks',
@@ -237,21 +334,51 @@ function mapParkingLogListRow(record: ApiRecord): ParkingLogListRow | null {
     'remarks',
     'remark',
   ])
+  const driverNotes = pickScalar(record, [
+    'driver_notes',
+    'driverNotes',
+    'driver_note',
+    'driverNote',
+  ])
+  const createdAt = pickScalar(record, ['created_at', 'createdAt'])
+  const updatedAt = pickScalar(record, ['updated_at', 'updatedAt'])
+  const designationType = pickScalar(record, [
+    'designation_type',
+    'designationType',
+    'designation_type_name',
+    'designationTypeName',
+    'channel',
+  ])
+  const claimReference = pickScalar(record, [
+    'claim_reference',
+    'claimReference',
+    'reference_no',
+    'referenceNo',
+    'claim_no',
+    'claimNo',
+  ])
 
   return {
     id,
     vehicleId: vehicleId || undefined,
     vehicleRegistrationNumber: vehicleRegistrationNumber || undefined,
+    vehicleMakeModel: vehicleMakeModel || undefined,
+    driverName: pickDriverName(record) || undefined,
     date:
       pickScalar(record, ['expense_date', 'expenseDate', 'date', 'log_date', 'logDate']) ||
-      pickScalar(record, ['created_at', 'createdAt']).slice(0, 10),
-    location: pickScalar(record, ['location']) || '—',
+      createdAt.slice(0, 10),
+    driverNotes,
     amount: toNumber(record.amount ?? record.fee_amount ?? record.feeAmount),
-    receiptUrl: receiptUrl || undefined,
-    receiptFileName: fileNameSource ? basenameFromPath(fileNameSource) : '',
-    receiptImagePath: receiptPath || undefined,
+    attachments,
+    receiptUrl: primaryAttachment?.url,
+    receiptFileName: primaryAttachment?.fileName ?? '',
+    receiptImagePath: primaryAttachment?.path,
     status: normalizeParkingLogStatus(record.status),
     returnedRemarks: returnedRemarks || undefined,
+    createdAt: createdAt || undefined,
+    updatedAt: updatedAt || undefined,
+    designationType: designationType || undefined,
+    claimReference: claimReference || undefined,
   }
 }
 
@@ -620,27 +747,43 @@ export async function fetchParkingLogById(id: string): Promise<ParkingLogListRow
   return mapParkingLogListRow(record)
 }
 
+function appendParkingLogAttachments(
+  form: FormData,
+  input: CreateParkingLogInput | UpdateParkingLogInput,
+) {
+  const retained =
+    'retainedAttachmentPaths' in input ? input.retainedAttachmentPaths : undefined
+  if (retained === undefined && input.attachmentFiles.length === 0) return
+
+  for (const path of retained ?? []) {
+    const trimmed = path.trim()
+    if (trimmed) form.append('attachment_paths', trimmed)
+  }
+  for (const file of input.attachmentFiles) {
+    form.append('attachment_paths', file, file.name)
+  }
+}
+
 function buildParkingLogFormData(
   input: CreateParkingLogInput | UpdateParkingLogInput,
-  options?: { includeReceipt: boolean },
 ): FormData {
   const form = new FormData()
   form.append('amount', String(input.amount))
   form.append('expense_date', input.expenseDate)
-  form.append('location', input.location.trim())
+  form.append('driver_notes', input.driverNotes.trim())
   form.append('vehicle_id', input.vehicleId.trim())
-
-  const receiptFile =
-    'receiptFile' in input ? input.receiptFile : undefined
-
-  if (options?.includeReceipt !== false && receiptFile) {
-    form.append('receipt_image_path', receiptFile, receiptFile.name)
-  }
-
+  appendParkingLogAttachments(form, input)
   return form
 }
 
 export async function createParkingLog(input: CreateParkingLogInput): Promise<unknown> {
+  if (
+    input.attachmentFiles.length < 1 ||
+    input.attachmentFiles.length > MAX_PARKING_LOG_ATTACHMENTS
+  ) {
+    throw new Error(`Upload between 1 and ${MAX_PARKING_LOG_ATTACHMENTS} receipt files.`)
+  }
+
   return apiClient<unknown>('/parking/logs', {
     method: 'POST',
     body: buildParkingLogFormData(input),

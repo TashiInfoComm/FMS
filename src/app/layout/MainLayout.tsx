@@ -41,6 +41,13 @@ import { formatRealmRoleDisplayName } from "@/shared/lib/format-realm-role-displ
 import { notifyRolePreferenceChanged } from "@/shared/lib/realm-role-mapping";
 import { showErrorToast } from "@/shared/lib/toast";
 
+function isMenuRouteActive(pathname: string, href: string | null | undefined): boolean {
+  const path = normalizeFrontendRoute(pathname);
+  const target = normalizeFrontendRoute(href ?? "");
+  if (!href?.trim() || target === "/") return path === target;
+  return path === target || path.startsWith(`${target}/`);
+}
+
 function hasMenuRoute(route: string | undefined) {
   return (route?.trim() ?? "") !== "";
 }
@@ -109,12 +116,12 @@ export function MainLayout() {
     for (const menu of navMenus) {
       if (
         menu.direct_route &&
-        normalizeFrontendRoute(menu.direct_route) === path
+        isMenuRouteActive(path, menu.direct_route)
       ) {
         break;
       }
       const subs = menu.sub_menus ?? [];
-      if (!subs.some((s) => normalizeFrontendRoute(s.route) === path)) continue;
+      if (!subs.some((s) => isMenuRouteActive(path, s.route))) continue;
       setExpandedSection((prev) => (prev === menu.id ? prev : menu.id));
       break;
     }
@@ -235,7 +242,7 @@ export function MainLayout() {
                 onClick={() => setIsSidebarOpen(false)}
                 className={cn(
                   navLinkClass,
-                  location.pathname === href && navLinkActiveClass,
+                  isMenuRouteActive(location.pathname, href) && navLinkActiveClass,
                 )}
               >
                 <MenuLucideIcon
@@ -288,7 +295,7 @@ export function MainLayout() {
                       onClick={() => setIsSidebarOpen(false)}
                       className={cn(
                         "block cursor-pointer rounded-md px-2 py-1.5 text-sm text-[var(--fms-text-subheading)] hover:bg-[var(--fms-background)]",
-                        location.pathname === child.href && navLinkActiveClass,
+                        isMenuRouteActive(location.pathname, child.href) && navLinkActiveClass,
                       )}
                     >
                       {child.name}

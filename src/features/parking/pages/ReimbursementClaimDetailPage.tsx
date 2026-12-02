@@ -14,6 +14,7 @@ import {
 } from '@/components/ui/dialog'
 import { Label } from '@/components/ui/label'
 import { ParkingClaimStatusCell } from '@/features/parking/components/ParkingClaimStatusCell'
+import { ParkingLogRemarksText } from '@/features/parking/components/ParkingLogRemarksText'
 import { ParkingLogStatusCell } from '@/features/parking/components/ParkingLogStatusCell'
 import {
   approveParkingClaimLineItem,
@@ -45,7 +46,7 @@ import { userHandlesDesignatedVehicles } from '@/shared/lib/designated-mto-acces
 import { showErrorToast, showSuccessToast } from '@/shared/lib/toast'
 import { cn } from '@/lib/utils'
 
-const DETAIL_COLUMNS = ['Date', 'Vehicle', 'Location', 'Amount', 'Receipt', 'Status'] as const
+const DETAIL_COLUMNS = ['Date', 'Vehicle', 'Remarks', 'Amount', 'Receipt', 'Status'] as const
 const TABLE_COLUMN_COUNT = DETAIL_COLUMNS.length + 1
 
 function formatCurrency(amount: number): string {
@@ -90,17 +91,24 @@ function ClaimInfoField({ label, value }: { label: string; value?: string }) {
   )
 }
 
-function ViewReceiptButton({ log }: { log: ParkingLogListRow }) {
+function ViewReceiptButton({
+  receiptUrl,
+  label = 'View',
+}: {
+  receiptUrl?: string
+  label?: string
+}) {
   return (
     <Button
       type="button"
       variant="outline"
       size="sm"
-      className="h-8 gap-1.5 border-[var(--fms-strokes)] text-[var(--fms-primary)]"
-      disabled={!log.receiptUrl?.trim()}
+      className="h-8 max-w-[10rem] gap-1.5 border-[var(--fms-strokes)] text-[var(--fms-primary)]"
+      disabled={!receiptUrl?.trim()}
+      title={label}
       onClick={() => {
         try {
-          const target = log.receiptUrl?.trim()
+          const target = receiptUrl?.trim()
           if (!target) throw new Error('Receipt URL is missing for this log.')
           window.open(target, '_blank', 'noopener,noreferrer')
         } catch (error) {
@@ -110,9 +118,26 @@ function ViewReceiptButton({ log }: { log: ParkingLogListRow }) {
         }
       }}
     >
-      <Eye className="h-3.5 w-3.5" />
-      {log.receiptFileName || 'View'}
+      <Eye className="h-3.5 w-3.5 shrink-0" />
+      <span className="truncate">{label}</span>
     </Button>
+  )
+}
+
+function ReceiptLinks({ log }: { log: ParkingLogListRow }) {
+  const files = log.attachments
+  if (files.length === 0) return <ViewReceiptButton />
+
+  return (
+    <div className="flex flex-col items-start gap-1">
+      {files.map((file, index) => (
+        <ViewReceiptButton
+          key={`${file.path}-${index}`}
+          receiptUrl={file.url}
+          label={files.length > 1 ? file.fileName || `File ${index + 1}` : 'View'}
+        />
+      ))}
+    </div>
   )
 }
 
@@ -132,6 +157,8 @@ export default function ReimbursementClaimDetailPage() {
   const [returnDialogOpen, setReturnDialogOpen] = useState(false)
   const [returnLineItemId, setReturnLineItemId] = useState('')
   const [returnRemarks, setReturnRemarks] = useState('')
+  const [driverNotesOpen, setDriverNotesOpen] = useState(false)
+  const [selectedDriverNotes, setSelectedDriverNotes] = useState('')
 
   const claimQuery = useQuery({
     queryKey: ['parking-reimbursement-claim-detail', resolvedClaimId],
@@ -453,12 +480,20 @@ export default function ReimbursementClaimDetailPage() {
                       <td className="px-4 py-3 text-[var(--fms-text-header)]">
                         {row.vehicleRegistrationNumber || '—'}
                       </td>
-                      <td className="px-4 py-3 text-[var(--fms-text-header)]">{row.location}</td>
+                      <td className="px-4 py-3">
+                        <ParkingLogRemarksText
+                          notes={row.driverNotes}
+                          onOpen={(notes) => {
+                            setSelectedDriverNotes(notes)
+                            setDriverNotesOpen(true)
+                          }}
+                        />
+                      </td>
                       <td className="px-4 py-3 text-[var(--fms-text-subheading)]">
                         {formatCurrency(row.amount)}
                       </td>
                       <td className="px-4 py-3">
-                        <ViewReceiptButton log={row} />
+                        <ReceiptLinks log={row} />
                       </td>
                       <td className="px-4 py-3">
                         <ParkingLogStatusCell status={row.status} />
@@ -493,10 +528,18 @@ export default function ReimbursementClaimDetailPage() {
                   <MobileListField label="Vehicle">
                     {row.vehicleRegistrationNumber || '—'}
                   </MobileListField>
-                  <MobileListField label="Location">{row.location}</MobileListField>
+                  <MobileListField label="Remarks">
+                    <ParkingLogRemarksText
+                      notes={row.driverNotes}
+                      onOpen={(notes) => {
+                        setSelectedDriverNotes(notes)
+                        setDriverNotesOpen(true)
+                      }}
+                    />
+                  </MobileListField>
                   <MobileListField label="Amount">{formatCurrency(row.amount)}</MobileListField>
                   <MobileListField label="Receipt">
-                    <ViewReceiptButton log={row} />
+                    <ReceiptLinks log={row} />
                   </MobileListField>
                   <MobileListField label="Status">
                     <ParkingLogStatusCell status={row.status} />
@@ -561,6 +604,22 @@ export default function ReimbursementClaimDetailPage() {
           ) : null}
         </CardContent>
       </Card>
+
+      <Dialog open={driverNotesOpen} onOpenChange={setDriverNotesOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Remarks</DialogTitle>
+          </DialogHeader>
+          <div className="max-h-[50vh] overflow-y-auto whitespace-pre-wrap rounded-lg border border-[var(--fms-strokes)] bg-[#f8f8f9] px-3 py-2.5 text-sm text-[var(--fms-text-header)]">
+            {selectedDriverNotes}
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setDriverNotesOpen(false)}>
+              Close
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={decideDialogOpen} onOpenChange={setDecideDialogOpen}>
         <DialogContent className="max-w-md">

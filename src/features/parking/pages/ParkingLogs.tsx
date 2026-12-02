@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Car, CloudUpload, Eye, Info, Plus } from 'lucide-react'
+import { Car, CloudUpload, Plus, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
@@ -30,6 +31,7 @@ import {
     fetchDesignatedOfficialParkingVehicles,
     fetchDriverParkingVehicles,
     fetchParkingLogsPage,
+    MAX_PARKING_LOG_ATTACHMENTS,
     updateParkingLog,
     withdrawParkingLog,
 } from '@/features/parking/lib/parking-logs-api'
@@ -37,6 +39,7 @@ import {
     formatParkingAmount,
     formatParkingLogDate,
     getParkingLogAutoDateIso,
+    type ParkingLogAttachment,
     type ParkingLogListRow,
 } from '@/features/parking/lib/parking-logs-mock-data'
 import { DesignatedTypeListFilter } from '@/features/fuel/components/DesignatedTypeListFilter'
@@ -55,6 +58,7 @@ import { DeleteDialog } from '@/shared/components/DeleteDialog'
 import {
     CancelRowActionButton,
     DeleteRowActionButton,
+    DetailRowActionButton,
     EditRowActionButton,
     rowActionsContainerClassName,
 } from '@/shared/components/TableRowActionButtons'
@@ -66,15 +70,15 @@ import {
 } from '@/shared/lib/designated-mto-access'
 import { showErrorToast, showSuccessToast } from '@/shared/lib/toast'
 
-const TABLE_COLUMNS = ['Date', 'Vehicle', 'Location', 'Amount', 'Receipt', 'Status'] as const
+const TABLE_COLUMNS = ['Date', 'Vehicle', 'Amount', 'Status'] as const
 
 type ParkingLogFormValues = {
     date: string
     vehicleId: string
     amount: string
-    location: string
-    receiptFile: File | null
-    existingReceiptFileName: string
+    driverNotes: string
+    receiptFiles: File[]
+    existingAttachments: ParkingLogAttachment[]
 }
 
 function emptyFormValues(): ParkingLogFormValues {
@@ -82,9 +86,9 @@ function emptyFormValues(): ParkingLogFormValues {
         date: getParkingLogAutoDateIso(),
         vehicleId: '',
         amount: '',
-        location: '',
-        receiptFile: null,
-        existingReceiptFileName: '',
+        driverNotes: '',
+        receiptFiles: [],
+        existingAttachments: [],
     }
 }
 
@@ -93,17 +97,27 @@ function formValuesFromRow(row: ParkingLogListRow): ParkingLogFormValues {
         date: row.date,
         vehicleId: row.vehicleId ?? '',
         amount: String(row.amount),
-        location: row.location,
-        receiptFile: null,
-        existingReceiptFileName: row.receiptFileName,
+        driverNotes: row.driverNotes,
+        receiptFiles: [],
+        existingAttachments: row.attachments,
     }
 }
 
-function designatedParkingLogMessage(designationTypeName: string | undefined): string {
-    const typeName = designationTypeName?.trim() ?? ''
-    if (!typeName) return 'Creating a parking log for a designated vehicle.'
-    const article = /^[aeiou]/i.test(typeName) ? 'an' : 'a'
-    return `Creating a parking log for ${article} ${typeName} vehicle.`
+function isAllowedParkingReceipt(file: File): boolean {
+    if (
+        file.type === 'image/jpeg' ||
+        file.type === 'image/png' ||
+        file.type === 'application/pdf'
+    ) {
+        return true
+    }
+    const name = file.name.trim().toLowerCase()
+    return (
+        name.endsWith('.jpg') ||
+        name.endsWith('.jpeg') ||
+        name.endsWith('.png') ||
+        name.endsWith('.pdf')
+    )
 }
 
 function isFutureParkingLogDate(value: string): boolean {
@@ -142,16 +156,21 @@ function AmountField({
 }
 
 function ReceiptUploadField({
-    file,
-    existingFileName,
-    onFileChange,
+    files,
+    existingAttachments,
+    onFilesAdd,
+    onRemoveFile,
+    onRemoveExisting,
 }: {
-    file: File | null
-    existingFileName?: string
-    onFileChange: (file: File | null) => void
+    files: File[]
+    existingAttachments: ParkingLogAttachment[]
+    onFilesAdd: (files: File[]) => void
+    onRemoveFile: (index: number) => void
+    onRemoveExisting: (index: number) => void
 }) {
     const fileInputRef = useRef<HTMLInputElement>(null)
-    const displayName = file?.name || existingFileName || ''
+    const totalCount = files.length + existingAttachments.length
+    const atLimit = totalCount >= MAX_PARKING_LOG_ATTACHMENTS
 
     return (
         <div className="space-y-2">
@@ -159,78 +178,118 @@ function ReceiptUploadField({
             <input
                 ref={fileInputRef}
                 type="file"
-                accept=".jpg,.jpeg,.png,.pdf"
+                accept=".jpg,.jpeg,.png,.pdf,image/jpeg,image/png,application/pdf"
+                multiple
                 className="sr-only"
                 onChange={(event) => {
-                    onFileChange(event.target.files?.[0] ?? null)
+                    const picked = Array.from(event.target.files ?? [])
+                    event.target.value = ''
+                    if (picked.length === 0) return
+
+                    const room = MAX_PARKING_LOG_ATTACHMENTS - totalCount
+                    if (room <= 0) {
+                        showErrorToast(`You can upload up to ${MAX_PARKING_LOG_ATTACHMENTS} files.`)
+                        return
+                    }
+
+                    const accepted: File[] = []
+                    let rejectedType = false
+                    let overLimit = false
+                    for (const file of picked) {
+                        if (!isAllowedParkingReceipt(file)) {
+                            rejectedType = true
+                            continue
+                        }
+                        if (accepted.length >= room) {
+                            overLimit = true
+                            break
+                        }
+                        accepted.push(file)
+                    }
+
+                    if (rejectedType) {
+                        showErrorToast('Only JPG, PNG, and PDF files are allowed.')
+                    } else if (overLimit) {
+                        showErrorToast(`You can upload up to ${MAX_PARKING_LOG_ATTACHMENTS} files.`)
+                    }
+                    if (accepted.length > 0) onFilesAdd(accepted)
                 }}
             />
             <button
                 type="button"
+                disabled={atLimit}
                 onClick={() => fileInputRef.current?.click()}
                 className={cn(
-                    'flex w-full flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-[var(--fms-strokes)] bg-[#fafafa] px-4 py-8 text-center transition-colors hover:bg-[#f3f4f6]',
-                    displayName && 'border-[var(--fms-primary)] bg-[#f8fbff]',
+                    'flex w-full flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-[var(--fms-strokes)] bg-[#fafafa] px-4 py-8 text-center transition-colors hover:bg-[#f3f4f6] disabled:cursor-not-allowed disabled:opacity-60',
+                    totalCount > 0 && 'border-[var(--fms-primary)] bg-[#f8fbff]',
                 )}
             >
                 <CloudUpload className="h-8 w-8 text-[var(--fms-text-subheading)]" />
                 <span className="text-sm font-medium text-[var(--fms-text-header)]">
-                    {displayName || 'Upload Receipt'}
+                    {totalCount > 0 ? `${totalCount} of ${MAX_PARKING_LOG_ATTACHMENTS} files` : 'Upload Receipt'}
                 </span>
                 <span className="text-xs text-[var(--fms-text-subheading)]">
-                    {file
-                        ? formatFileSizeLabel(file.size)
-                        : existingFileName
-                            ? 'Click to replace the current receipt'
-                            : 'upload in JPG, PNG, PDF'}
+                    JPG, PNG, or PDF · up to {MAX_PARKING_LOG_ATTACHMENTS} files
                 </span>
             </button>
+            {totalCount > 0 ? (
+                <ul className="space-y-2">
+                    {existingAttachments.map((attachment, index) => (
+                        <li
+                            key={`${attachment.path}-${index}`}
+                            className="flex items-center justify-between gap-3 rounded-lg border border-[var(--fms-strokes)] px-3 py-2"
+                        >
+                            <span className="min-w-0 truncate text-sm text-[var(--fms-text-header)]">
+                                {attachment.fileName || 'Attachment'}
+                            </span>
+                            <button
+                                type="button"
+                                className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[var(--fms-text-subheading)] hover:bg-[#f3f4f6] hover:text-[var(--fms-text-header)]"
+                                aria-label={`Remove ${attachment.fileName || 'attachment'}`}
+                                onClick={() => onRemoveExisting(index)}
+                            >
+                                <X className="h-4 w-4" />
+                            </button>
+                        </li>
+                    ))}
+                    {files.map((file, index) => (
+                        <li
+                            key={`${file.name}-${file.size}-${index}`}
+                            className="flex items-center justify-between gap-3 rounded-lg border border-[var(--fms-strokes)] px-3 py-2"
+                        >
+                            <span className="min-w-0">
+                                <span className="block truncate text-sm text-[var(--fms-text-header)]">
+                                    {file.name}
+                                </span>
+                                <span className="text-xs text-[var(--fms-text-subheading)]">
+                                    {formatFileSizeLabel(file.size)}
+                                </span>
+                            </span>
+                            <button
+                                type="button"
+                                className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[var(--fms-text-subheading)] hover:bg-[#f3f4f6] hover:text-[var(--fms-text-header)]"
+                                aria-label={`Remove ${file.name}`}
+                                onClick={() => onRemoveFile(index)}
+                            >
+                                <X className="h-4 w-4" />
+                            </button>
+                        </li>
+                    ))}
+                </ul>
+            ) : null}
         </div>
     )
 }
 
-function ViewReceiptButton({
-    receiptUrl,
-    disabled,
-}: {
-    receiptUrl?: string
-    disabled?: boolean
-}) {
-    return (
-        <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={disabled || !receiptUrl?.trim()}
-            className="h-8 gap-1.5 border-[var(--fms-strokes)] text-[var(--fms-primary)]"
-            onClick={() => {
-                try {
-                    const target = receiptUrl?.trim()
-                    if (!target) {
-                        throw new Error('Receipt URL is missing for this parking log.')
-                    }
-                    window.open(target, '_blank', 'noopener,noreferrer')
-                } catch (error) {
-                    showErrorToast(
-                        error instanceof Error ? error.message : 'Could not open receipt.',
-                    )
-                }
-            }}
-        >
-            <Eye className="h-3.5 w-3.5" />
-            View
-        </Button>
-    )
-}
-
 export default function ParkingLogs() {
+    const navigate = useNavigate()
     const queryClient = useQueryClient()
     const crud = useRouteCrudPermissions('/parking/expense-log')
     const { apiRoleName } = useAccessControl()
     const user = useUserStore((state) => state.user)
     const designatedMtoParking = canShowDesignatedParkingLog(apiRoleName, user)
     const showDesignatedTypeFilter = userHandlesDesignatedVehicles(user)
-    const canAddParkingLog = crud.canCreate || designatedMtoParking
+    const canAddParkingLog = crud.canCreate && !designatedMtoParking
     const canViewParkingLogs = designatedMtoParking || !crud.isResolved || crud.canRead
     const [search, setSearch] = useState('')
     const [channel, setChannel] = useState('')
@@ -242,9 +301,8 @@ export default function ParkingLogs() {
     const [selectedDeleteId, setSelectedDeleteId] = useState<string | null>(null)
     const [withdrawOpen, setWithdrawOpen] = useState(false)
     const [selectedWithdrawId, setSelectedWithdrawId] = useState<string | null>(null)
-    const [returnedRemarksOpen, setReturnedRemarksOpen] = useState(false)
-    const [selectedReturnedRemarks, setSelectedReturnedRemarks] = useState('')
     const [form, setForm] = useState<ParkingLogFormValues>(() => emptyFormValues())
+    const initialAttachmentPathsRef = useRef<string[]>([])
     const isEditing = editingId !== null
 
     const driverId = (() => {
@@ -369,33 +427,37 @@ export default function ParkingLogs() {
         setForm((current) => ({ ...current, vehicleId: vehicleOptions[0]!.value }))
     }, [designatedMtoParking, form.vehicleId, vehicleOptions])
 
-    const selectedVehicle = vehicleOptions.find((option) => option.value === form.vehicleId)
     const parsedAmount = Number(form.amount)
     const expenseDate = form.date.trim()
     const hasValidDate =
         expenseDate.length > 0 && !isFutureParkingLogDate(expenseDate)
-    const hasReceipt =
-        form.receiptFile !== null || form.existingReceiptFileName.trim().length > 0
+    const attachmentCount = form.receiptFiles.length + form.existingAttachments.length
+    const hasReceipt = attachmentCount > 0 && attachmentCount <= MAX_PARKING_LOG_ATTACHMENTS
     const hasVehicle = form.vehicleId.trim().length > 0
     const canSubmit =
         hasValidDate &&
         hasVehicle &&
-        form.location.trim().length > 0 &&
         Number.isFinite(parsedAmount) &&
         parsedAmount > 0 &&
         hasReceipt &&
         !isSaving
 
     const onOpenCreate = () => {
+        initialAttachmentPathsRef.current = []
         setEditingId(null)
         setForm(emptyFormValues())
         setDialogOpen(true)
     }
 
     const onOpenEdit = (row: ParkingLogListRow) => {
+        initialAttachmentPathsRef.current = row.attachments.map((attachment) => attachment.path)
         setEditingId(row.id)
         setForm(formValuesFromRow(row))
         setDialogOpen(true)
+    }
+
+    const onOpenDetail = (row: ParkingLogListRow) => {
+        navigate(`/parking/expense-log/${encodeURIComponent(row.id)}`)
     }
 
     const onAskDelete = (row: ParkingLogListRow) => {
@@ -418,15 +480,10 @@ export default function ParkingLogs() {
         withdrawMutation.mutate(selectedWithdrawId)
     }
 
-    const onOpenReturnedRemarks = (row: ParkingLogListRow) => {
-        if (row.status !== 'RETURNED') return
-        setSelectedReturnedRemarks(row.returnedRemarks?.trim() || 'No remarks available.')
-        setReturnedRemarksOpen(true)
-    }
-
     const closeDialog = () => {
         setDialogOpen(false)
         setEditingId(null)
+        initialAttachmentPathsRef.current = []
         setForm(emptyFormValues())
     }
 
@@ -449,28 +506,45 @@ export default function ParkingLogs() {
             return
         }
 
+        const driverNotes = form.driverNotes.trim()
+
         if (isEditing && editingId) {
+            const retainedAttachmentPaths = form.existingAttachments
+                .map((attachment) => attachment.path)
+                .filter((path) => path.trim().length > 0)
+            const initialPaths = initialAttachmentPathsRef.current
+            const attachmentsUnchanged =
+                form.receiptFiles.length === 0 &&
+                retainedAttachmentPaths.length === initialPaths.length &&
+                retainedAttachmentPaths.every((path, index) => path === initialPaths[index])
+
             updateMutation.mutate({
                 logId: editingId,
                 input: {
                     expenseDate,
                     vehicleId,
-                    location: form.location,
+                    driverNotes,
                     amount: parsedAmount,
-                    receiptFile: form.receiptFile,
+                    attachmentFiles: form.receiptFiles,
+                    retainedAttachmentPaths: attachmentsUnchanged
+                        ? undefined
+                        : retainedAttachmentPaths,
                 },
             })
             return
         }
 
-        if (!form.receiptFile) return
+        if (form.receiptFiles.length === 0) {
+            showErrorToast('Upload at least one receipt.')
+            return
+        }
 
         createMutation.mutate({
             expenseDate,
             vehicleId,
-            location: form.location,
+            driverNotes,
             amount: parsedAmount,
-            receiptFile: form.receiptFile,
+            attachmentFiles: form.receiptFiles,
         })
     }
 
@@ -583,31 +657,19 @@ export default function ParkingLogs() {
                                             <td className="px-4 py-3 text-[var(--fms-text-header)]">
                                                 {row.vehicleRegistrationNumber || '—'}
                                             </td>
-                                            <td className="px-4 py-3 text-[var(--fms-text-header)]">
-                                                {row.location}
-                                            </td>
                                             <td className="px-4 py-3 text-[var(--fms-text-subheading)]">
                                                 {formatParkingAmount(row.amount)}
                                             </td>
                                             <td className="px-4 py-3">
-                                                <ViewReceiptButton receiptUrl={row.receiptUrl} />
-                                            </td>
-                                            <td className="px-4 py-3">
-                                                {row.status === 'RETURNED' ? (
-                                                    <button
-                                                        type="button"
-                                                        className="inline-flex cursor-pointer items-center rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-                                                        onClick={() => onOpenReturnedRemarks(row)}
-                                                        title="View return remarks"
-                                                    >
-                                                        <ParkingLogStatusCell status={row.status} />
-                                                    </button>
-                                                ) : (
-                                                    <ParkingLogStatusCell status={row.status} />
-                                                )}
+                                                <ParkingLogStatusCell status={row.status} />
                                             </td>
                                             <td className="px-4 py-3">
                                                 <div className={rowActionsContainerClassName}>
+                                                    <DetailRowActionButton
+                                                        type="button"
+                                                        tooltip="View parking log"
+                                                        onClick={() => onOpenDetail(row)}
+                                                    />
                                                     <EditRowActionButton
                                                         type="button"
                                                         tooltip="Edit parking log"
@@ -675,31 +737,21 @@ export default function ParkingLogs() {
                                     <MobileListField label="Vehicle">
                                         {row.vehicleRegistrationNumber || '—'}
                                     </MobileListField>
-                                    <MobileListField label="Location">{row.location}</MobileListField>
                                     <MobileListField label="Amount">
                                         {formatParkingAmount(row.amount)}
-                                    </MobileListField>
-                                    <MobileListField label="Receipt">
-                                        <ViewReceiptButton receiptUrl={row.receiptUrl} />
                                     </MobileListField>
                                     <p className="text-sm text-[var(--fms-text-subheading)]">
                                         <span className="font-medium text-[var(--fms-text-header)]">
                                             Status:
                                         </span>{' '}
-                                        {row.status === 'RETURNED' ? (
-                                            <button
-                                                type="button"
-                                                className="inline-flex cursor-pointer items-center rounded-md align-middle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-                                                onClick={() => onOpenReturnedRemarks(row)}
-                                                title="View return remarks"
-                                            >
-                                                <ParkingLogStatusCell status={row.status} />
-                                            </button>
-                                        ) : (
-                                            <ParkingLogStatusCell status={row.status} />
-                                        )}
+                                        <ParkingLogStatusCell status={row.status} />
                                     </p>
                                     <div className={`mt-3 ${rowActionsContainerClassName}`}>
+                                        <DetailRowActionButton
+                                            type="button"
+                                            tooltip="View parking log"
+                                            onClick={() => onOpenDetail(row)}
+                                        />
                                         <EditRowActionButton
                                             type="button"
                                             disabled={
@@ -757,7 +809,7 @@ export default function ParkingLogs() {
                     else setDialogOpen(true)
                 }}
             >
-                <DialogContent className="sm:max-w-2xl">
+                <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
                     <DialogHeader>
                         <DialogTitle className="flex items-center gap-2">
                             <Car className="h-5 w-5 text-[var(--fms-primary)]" />
@@ -766,24 +818,6 @@ export default function ParkingLogs() {
                     </DialogHeader>
 
                     <form className="space-y-4" onSubmit={onSubmit} noValidate>
-                        {designatedMtoParking && !isEditing ? (
-                            <div className="flex items-start gap-3 rounded-xl border border-[#bfdbfe] bg-[#eff6ff] px-4 py-3 text-sm text-[#1e40af]">
-                                <Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
-                                <div className="min-w-0 space-y-1">
-                                    <p className="font-medium">
-                                        {designatedParkingLogMessage(selectedVehicle?.designationTypeName)}
-                                    </p>
-                                    {selectedVehicle?.label || selectedVehicle?.officialName ? (
-                                        <p className="text-[#1e3a8a]">
-                                            {[selectedVehicle?.label, selectedVehicle?.officialName]
-                                                .filter(Boolean)
-                                                .join(' · ')}
-                                        </p>
-                                    ) : null}
-                                </div>
-                            </div>
-                        ) : null}
-
                         <div className="space-y-2">
                             <Label htmlFor="parking-log-date">Date</Label>
                             <Input
@@ -840,26 +874,40 @@ export default function ParkingLogs() {
                             }
                         />
 
-                        <div className="space-y-2">
-                            <Label htmlFor="parking-log-location">Location</Label>
-                            <Input
-                                id="parking-log-location"
-                                value={form.location}
-                                onChange={(event) =>
-                                    setForm((current) => ({
-                                        ...current,
-                                        location: event.target.value,
-                                    }))
-                                }
-                                placeholder="Enter parking location"
-                            />
-                        </div>
-
                         <ReceiptUploadField
-                            file={form.receiptFile}
-                            existingFileName={form.existingReceiptFileName}
-                            onFileChange={(file) =>
-                                setForm((current) => ({ ...current, receiptFile: file }))
+                            files={form.receiptFiles}
+                            existingAttachments={form.existingAttachments}
+                            onFilesAdd={(nextFiles) =>
+                                setForm((current) => {
+                                    const room =
+                                        MAX_PARKING_LOG_ATTACHMENTS -
+                                        current.existingAttachments.length -
+                                        current.receiptFiles.length
+                                    if (room <= 0) return current
+                                    return {
+                                        ...current,
+                                        receiptFiles: [
+                                            ...current.receiptFiles,
+                                            ...nextFiles.slice(0, room),
+                                        ],
+                                    }
+                                })
+                            }
+                            onRemoveFile={(index) =>
+                                setForm((current) => ({
+                                    ...current,
+                                    receiptFiles: current.receiptFiles.filter(
+                                        (_, fileIndex) => fileIndex !== index,
+                                    ),
+                                }))
+                            }
+                            onRemoveExisting={(index) =>
+                                setForm((current) => ({
+                                    ...current,
+                                    existingAttachments: current.existingAttachments.filter(
+                                        (_, attachmentIndex) => attachmentIndex !== index,
+                                    ),
+                                }))
                             }
                         />
 
@@ -896,25 +944,6 @@ export default function ParkingLogs() {
                 confirmLabel="Withdraw"
             />
 
-            <Dialog open={returnedRemarksOpen} onOpenChange={setReturnedRemarksOpen}>
-                <DialogContent className="max-w-md">
-                    <DialogHeader>
-                        <DialogTitle>Returned Remarks</DialogTitle>
-                    </DialogHeader>
-                    <div className="rounded-lg border border-[var(--fms-strokes)] bg-[#f8f8f9] px-3 py-2.5 text-sm text-[var(--fms-text-header)]">
-                        {selectedReturnedRemarks}
-                    </div>
-                    <DialogFooter>
-                        <Button
-                            type="button"
-                            variant="outline"
-                            onClick={() => setReturnedRemarksOpen(false)}
-                        >
-                            Close
-                        </Button>
-                    </DialogFooter>
-                </DialogContent>
-            </Dialog>
         </section>
     )
 }

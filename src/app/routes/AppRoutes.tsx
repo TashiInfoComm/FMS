@@ -72,6 +72,7 @@ import ParkingReports from '@/features/reports/pages/parking/ParkingReports'
 import MaintenanceReports from '@/features/reports/pages/maintenance/Maintenancereports'
 import TripReports from '@/features/reports/pages/trips/TripReports'
 import ParkingLogs from '@/features/parking/pages/ParkingLogs'
+import ParkingLogDetailPage from '@/features/parking/pages/ParkingLogDetailPage'
 import ReimbursementClaims from '@/features/parking/pages/ReimbursementClaims'
 import ReimbursementClaimDetailPage from '@/features/parking/pages/ReimbursementClaimDetailPage'
 import LoanRequisition from '@/features/inter-agency-vehicle-loan/pages/LoanRequisition'
@@ -272,6 +273,7 @@ export function AppRoutes() {
 
           {/* Parking routes */}
           <Route path="/parking/expense-log" element={<ParkingLogs />} />
+          <Route path="/parking/expense-log/:logId" element={<ParkingLogDetailPage />} />
           <Route path="/parking/reimbursement-claims" element={<ReimbursementClaims />} />
           <Route
             path="/parking/reimbursement-claims/:claimId"

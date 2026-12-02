@@ -395,7 +395,7 @@ export function TripDetailContent({ trip, mode, backPath }: TripDetailContentPro
 
   const vehiclesQuery = useQuery({
     queryKey: ['trips', 'override', 'vehicles'],
-    queryFn: fetchVehicles,
+    queryFn: () => fetchVehicles(),
     enabled: overrideDialogOpen && showOverrideButton,
     staleTime: 30_000,
   })

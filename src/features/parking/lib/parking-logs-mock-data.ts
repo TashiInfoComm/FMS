@@ -34,18 +34,31 @@ export function formatParkingLogStatusLabel(status: ParkingLogStatus): string {
   }
 }
 
+export type ParkingLogAttachment = {
+  path: string
+  url?: string
+  fileName: string
+}
+
 export type ParkingLogListRow = {
   id: string
   vehicleId?: string
   vehicleRegistrationNumber?: string
+  vehicleMakeModel?: string
+  driverName?: string
   date: string
-  location: string
+  driverNotes: string
   amount: number
+  attachments: ParkingLogAttachment[]
   receiptFileName: string
   receiptUrl?: string
   receiptImagePath?: string
   status: ParkingLogStatus
   returnedRemarks?: string
+  createdAt?: string
+  updatedAt?: string
+  designationType?: string
+  claimReference?: string
 }
 
 export function formatParkingLogDate(isoDate: string): string {
