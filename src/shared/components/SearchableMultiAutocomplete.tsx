@@ -11,6 +11,7 @@ import {
   autocompletePanelClassName,
   filterOptions,
   useAnchoredAutocompletePanel,
+  useAutocompleteLoadMore,
   useModalScrollableList,
   type SearchableAutocompleteOption,
 } from '@/shared/components/SearchableAutocomplete'
@@ -30,6 +31,11 @@ export type SearchableMultiAutocompleteProps = {
   formatTriggerLabel?: (selected: string[], options: SearchableAutocompleteOption[]) => string
   side?: 'top' | 'bottom'
   className?: string
+  hasMore?: boolean
+  loadingMore?: boolean
+  onLoadMore?: () => void
+  onQueryChange?: (query: string) => void
+  remoteSearch?: boolean
 }
 
 function defaultTriggerLabel(
@@ -60,6 +66,11 @@ export function SearchableMultiAutocomplete({
   formatTriggerLabel,
   side = 'bottom',
   className,
+  hasMore = false,
+  loadingMore = false,
+  onLoadMore,
+  onQueryChange,
+  remoteSearch = false,
 }: SearchableMultiAutocompleteProps) {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
@@ -92,7 +103,17 @@ export function SearchableMultiAutocomplete({
     return () => document.removeEventListener('pointerdown', onPointerDown)
   }, [open])
 
-  const filtered = useMemo(() => filterOptions(options, query), [options, query])
+  useEffect(() => {
+    if (!onQueryChange) return
+    const timer = window.setTimeout(() => onQueryChange(query), 300)
+    return () => window.clearTimeout(timer)
+  }, [query, onQueryChange])
+
+  const filtered = useMemo(
+    () => (remoteSearch ? options : filterOptions(options, query)),
+    [options, query, remoteSearch],
+  )
+  useAutocompleteLoadMore(listRef, open, onLoadMore, hasMore, loadingMore, filtered.length)
 
   const triggerLabel = loading
     ? loadingMessage
@@ -201,6 +222,11 @@ export function SearchableMultiAutocomplete({
                   )
                 })
               )}
+              {loadingMore ? (
+                <p className="px-2 py-3 text-sm text-[var(--fms-text-subheading)]">
+                  Loading more…
+                </p>
+              ) : null}
             </div>
           </div>
         </DismissableLayerBranch>,

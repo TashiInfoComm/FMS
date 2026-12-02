@@ -271,6 +271,8 @@ export type VehicleListOrgQuery = {
   departmentId?: string
   divisionId?: string
   subDivisionId?: string
+  /** When true, `GET /vehicles` includes `has_gps=true`. */
+  hasGps?: boolean
 }
 
 function appendVehicleListOrgQuery(params: URLSearchParams, org?: VehicleListOrgQuery) {
@@ -282,6 +284,7 @@ function appendVehicleListOrgQuery(params: URLSearchParams, org?: VehicleListOrg
   if (departmentId) params.set('department_id', departmentId)
   if (divisionId) params.set('division_id', divisionId)
   if (subDivisionId) params.set('sub_division_id', subDivisionId)
+  if (org?.hasGps) params.set('has_gps', 'true')
 }
 
 function vehiclesListPath(
@@ -328,13 +331,13 @@ export async function fetchExpiringVehicles(): Promise<void> {
   return apiPost('/maintenance/renewal-checks/trigger', {})
 }
 
-export async function fetchVehicles(): Promise<VehicleListRow[]> {
+export async function fetchVehicles(org?: VehicleListOrgQuery): Promise<VehicleListRow[]> {
   const pageSize = 100
-  const firstPage = await fetchVehiclesPage('', 1, pageSize)
+  const firstPage = await fetchVehiclesPage('', 1, pageSize, org)
   const rows = [...firstPage.rows]
   if (firstPage.totalPages > 1) {
     for (let page = 2; page <= firstPage.totalPages; page += 1) {
-      const nextPage = await fetchVehiclesPage('', page, pageSize)
+      const nextPage = await fetchVehiclesPage('', page, pageSize, org)
       rows.push(...nextPage.rows)
     }
   }

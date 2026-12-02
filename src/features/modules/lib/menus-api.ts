@@ -4,7 +4,6 @@ import { fetchRolePermissionsRawCached, roleActionsFromAssignedCodes } from '@/f
 import { apiGet } from '@/services/apiClient'
 import { MENU_ITEMS } from '@/shared/constants/access-control'
 import {
-  canShowDesignatedParkingLog,
   canShowMaintenanceRenewalMenu,
   isAgencyAdminRole,
   isDesignatedRenewalRole,
@@ -361,91 +360,6 @@ function ensureMaintenanceRenewalSubMenu(
     subs[existingIndex] = renewalSubMenu(subs[existingIndex])
   } else {
     subs.push(renewalSubMenu(fromSource))
-  }
-
-  const updated = [...next]
-  updated[index] = { ...menu, sub_menus: subs }
-  return updated
-}
-
-const PARKING_EXPENSE_LOG_ROUTE = '/parking/expense-log'
-
-function isParkingModule(menu: MenuRecord): boolean {
-  if (menu.direct_route?.trim()) return false
-  const name = menu.name.trim().toLowerCase()
-  if (name === 'parking' || name.startsWith('parking ')) return true
-  return (menu.sub_menus ?? []).some((sub) =>
-    normalizeFrontendRoute(sub.route).toLowerCase().startsWith('/parking'),
-  )
-}
-
-function isParkingExpenseLogSubMenu(sub: MenuSubRow): boolean {
-  const route = normalizeFrontendRoute(sub.route).toLowerCase()
-  const name = sub.name.trim().toLowerCase()
-  return (
-    route === PARKING_EXPENSE_LOG_ROUTE ||
-    name.includes('parking expense') ||
-    (name.includes('expense') && name.includes('log'))
-  )
-}
-
-function parkingExpenseLogSubMenu(existing?: MenuSubRow): MenuSubRow {
-  return {
-    id: existing?.id?.trim() || 'parking-expense-log',
-    name: existing?.name?.trim() || 'Parking Expense Logs',
-    route: PARKING_EXPENSE_LOG_ROUTE,
-    permission_code: existing?.permission_code?.trim() || 'parking-expense-log:view',
-    display_order: existing?.display_order ?? 10,
-    actions: {
-      read: 1,
-      create: 1,
-      update: existing?.actions?.update ?? 0,
-      delete: existing?.actions?.delete ?? 0,
-      ...(existing?.actions?.export !== undefined ? { export: existing.actions.export } : {}),
-    },
-  }
-}
-
-/**
- * Designated-vehicle MTO sees Parking Expense Logs even when the role menu omits it.
- */
-function ensureParkingExpenseLogSubMenu(
-  menus: MenuRecord[],
-  sourceMenus: MenuRecord[],
-): MenuRecord[] {
-  const source = sourceMenus.find(isParkingModule)
-  let next = menus
-  let index = next.findIndex(isParkingModule)
-  if (index < 0) {
-    const base = source ?? {
-      id: 'parking',
-      name: 'Parking',
-      icon: 'SquareParking',
-      icon_color: '',
-      display_order: 80,
-    }
-    next = [
-      ...next,
-      {
-        id: base.id,
-        name: base.name,
-        icon: base.icon,
-        icon_color: base.icon_color,
-        display_order: base.display_order,
-        sub_menus: [],
-      },
-    ]
-    index = next.length - 1
-  }
-
-  const menu = next[index]!
-  const subs = [...(menu.sub_menus ?? [])]
-  const fromSource = (source?.sub_menus ?? []).find(isParkingExpenseLogSubMenu)
-  const existingIndex = subs.findIndex(isParkingExpenseLogSubMenu)
-  if (existingIndex >= 0) {
-    subs[existingIndex] = parkingExpenseLogSubMenu(subs[existingIndex])
-  } else {
-    subs.push(parkingExpenseLogSubMenu(fromSource))
   }
 
   const updated = [...next]
@@ -1032,10 +946,6 @@ export async function fetchUserSidebarMenus(realmRoleName: string | null | undef
     // Handles designated vehicles: show Renewal even when the role menu omits it.
     // Without that flag, the granted role permission above decides visibility.
     menus = ensureMaintenanceRenewalSubMenu(menus, menusBeforePermissionFilter)
-  }
-
-  if (canShowDesignatedParkingLog(role)) {
-    menus = ensureParkingExpenseLogSubMenu(menus, menusBeforePermissionFilter)
   }
 
   return menus

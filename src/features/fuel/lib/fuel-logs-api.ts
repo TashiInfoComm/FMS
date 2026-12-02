@@ -434,6 +434,7 @@ export function fuelLogsListPath(
   page: number,
   pageSize: number,
   designationType = '',
+  vehicleId = '',
 ): string {
   const params = new URLSearchParams()
   params.set('page', String(page))
@@ -442,6 +443,8 @@ export function fuelLogsListPath(
   if (q) params.set('search', q)
   const designation = designationType.trim()
   if (designation) params.set('designation_type', designation)
+  const vehicle = vehicleId.trim()
+  if (vehicle) params.set('vehicle_id', vehicle)
   return `/fuel/fuel-logs?${params.toString()}`
 }
 
@@ -450,8 +453,11 @@ export async function fetchFuelLogsPage(
   page: number,
   pageSize: number,
   designationType = '',
+  vehicleId = '',
 ): Promise<FuelLogsPageResult> {
-  const payload = await apiGet<unknown>(fuelLogsListPath(search, page, pageSize, designationType))
+  const payload = await apiGet<unknown>(
+    fuelLogsListPath(search, page, pageSize, designationType, vehicleId),
+  )
   const records = extractFuelLogList(payload)
   const rows = records
     .map((record) => mapFuelLogListRow(record))

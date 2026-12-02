@@ -15,7 +15,7 @@ import {
   starsToFeedbackRating,
 } from '@/features/trips/lib/trip-driver-feedback-mock-data'
 import { formatAssignedVehicleDetail } from '@/features/trips/lib/trip-request-mock-data'
-import { getTripFeedbackLeg } from '@/features/trips/lib/trip-form-utils'
+import { canShowRateDriverPage, getTripFeedbackLeg } from '@/features/trips/lib/trip-form-utils'
 import {
   fetchDriverRating,
   fetchTripDetail,
@@ -239,6 +239,15 @@ export default function RateDriverPage() {
     )
   }
 
+  const rateDriverAllowed = detailQuery.data
+    ? canShowRateDriverPage({
+        tripType: detailQuery.data.tripType,
+        tripStatus: detailQuery.data.status,
+        tripStatusCode: detailQuery.data.statusCode,
+        extensionStatus: detailQuery.data.extensionStatus,
+      })
+    : false
+
   if (detailQuery.isError || !trip) {
     return (
       <section className="space-y-5">
@@ -252,6 +261,24 @@ export default function RateDriverPage() {
             {detailQuery.error instanceof Error
               ? detailQuery.error.message
               : 'Trip not found.'}
+          </CardContent>
+        </Card>
+      </section>
+    )
+  }
+
+  if (!rateDriverAllowed) {
+    return (
+      <section className="space-y-5">
+        <BackToListButton to="/trip/driver-feedback" />
+        <PageHeader
+          title="Rate Driver"
+          subtitle="Driver rating is available for a completed long trip that has been extended."
+        />
+        <Card className="rounded-xl border border-[var(--fms-strokes)] bg-white">
+          <CardContent className="px-4 py-8 text-center text-[var(--fms-text-subheading)]">
+            This trip cannot be rated. Rating is only available when the trip type is a long
+            trip, the extension status is Extended, and the trip status is Completed.
           </CardContent>
         </Card>
       </section>

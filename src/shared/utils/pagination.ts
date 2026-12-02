@@ -96,6 +96,21 @@ export function parseApiPagination(payload: unknown, requestPage: number, reques
   }
 }
 
+/** Page count for a dropdown. A full page with no total means another page may exist. */
+export function resolveDropdownTotalPages(
+  pagination: ParsedApiPagination | null,
+  page: number,
+  pageSize: number,
+  rowCount: number,
+): number {
+  if (pagination?.totalPages && pagination.totalPages > 0) return pagination.totalPages
+  if (pagination?.totalItems != null) {
+    return Math.max(1, Math.ceil(pagination.totalItems / Math.max(1, pageSize)))
+  }
+  if (rowCount < pageSize) return Math.max(1, page)
+  return page + 1
+}
+
 export type PaginationSliceResult<T> = {
   rows: T[]
   totalCount: number

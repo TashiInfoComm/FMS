@@ -28,6 +28,7 @@ import {
   sumLineItems,
   type MaintenanceLineItem,
   type WorkOrderDetail as WorkOrderDetailData,
+  type WorkOrderProofAttachment,
   type WorkOrderServiceRecord,
 } from '@/features/maintenance/lib/maintenance-mock-data'
 import { fetchMaintenanceTypes } from '@/features/maintenance/lib/maintenance-masters-api'
@@ -44,11 +45,13 @@ import {
   assignWorkOrderDriver,
   reviewWorkOrderAsSpecificMto,
   completeWorkOrder,
+  fetchProblemReportProofAttachments,
   fetchWorkOrderById,
   financeVerifyWorkOrder,
   markWorkOrderPaid,
   reviewWorkOrderAsAgencyMto,
   type AgencyMtoReviewAction,
+  openProblemReportProofAttachment,
   openWorkOrderInvoice,
   rejectWorkOrder,
   updateWorkOrderServicesAndParts,
@@ -74,6 +77,7 @@ import {
   userHandlesDesignatedVehicles,
 } from '@/shared/lib/designated-mto-access'
 import { todayDateInputValue } from '@/shared/lib/date-input'
+import { isUuidLike } from '@/shared/lib/organogram-master-lookup'
 import { showErrorToast, showSuccessToast } from '@/shared/lib/toast'
 import { preOpenBrowserTab } from '@/shared/lib/open-in-new-tab'
 import { cn } from '@/lib/utils'
@@ -242,6 +246,93 @@ function FieldReadOnly({
   )
 }
 
+function ProblemReportProofAttachments({
+  workOrderId,
+  reportId,
+  fallback,
+}: {
+  workOrderId: string
+  reportId: string
+  fallback: WorkOrderProofAttachment[]
+}) {
+  const canFetch = isUuidLike(workOrderId) && isUuidLike(reportId)
+  const attachmentsQuery = useQuery({
+    queryKey: [
+      'maintenance-work-order',
+      workOrderId,
+      'problem-report-proof-attachments',
+      reportId,
+    ],
+    queryFn: () => fetchProblemReportProofAttachments(workOrderId, reportId),
+    enabled: canFetch,
+  })
+  const attachments =
+    attachmentsQuery.isSuccess && attachmentsQuery.data.length > 0
+      ? attachmentsQuery.data
+      : fallback
+
+  return (
+    <div className="space-y-2">
+      <Label>Proof Attachments</Label>
+      {attachmentsQuery.isLoading && attachments.length === 0 ? (
+        <Skeleton className="h-10 w-64 rounded-full" />
+      ) : attachments.length === 0 ? (
+        <Input readOnly value="" placeholder="—" className="bg-[#f8f8f9]" />
+      ) : (
+        <div className="flex flex-wrap gap-2">
+          {attachments.map((attachment) => (
+            <ProofAttachmentChip
+              key={attachment.id}
+              workOrderId={workOrderId}
+              reportId={reportId}
+              attachment={attachment}
+            />
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function ProofAttachmentChip({
+  workOrderId,
+  reportId,
+  attachment,
+}: {
+  workOrderId: string
+  reportId: string
+  attachment: WorkOrderProofAttachment
+}) {
+  const openMutation = useMutation({
+    mutationFn: (targetWindow: Window | null) =>
+      openProblemReportProofAttachment(workOrderId, reportId, attachment, targetWindow),
+    onError: (error, targetWindow) => {
+      if (targetWindow && !targetWindow.closed) targetWindow.close()
+      showErrorToast(error, 'Could not open attachment')
+    },
+  })
+
+  return (
+    <button
+      type="button"
+      disabled={openMutation.isPending}
+      onClick={() => openMutation.mutate(preOpenBrowserTab())}
+      className={cn(
+        'inline-flex items-center gap-2 rounded-full border border-[#bfdbfe] bg-[#eff6ff] px-3 py-2 text-left text-sm text-[var(--fms-primary)]',
+        openMutation.isPending
+          ? 'cursor-wait opacity-70'
+          : 'cursor-pointer transition-colors hover:bg-[#dbeafe]',
+      )}
+    >
+      <CloudUpload className="h-4 w-4 shrink-0" />
+      <span className="font-medium underline-offset-2 hover:underline">
+        {openMutation.isPending ? 'Opening…' : attachment.fileName}
+      </span>
+      <span className="text-[var(--fms-text-subheading)]">{attachment.sizeLabel}</span>
+    </button>
+  )
+}
+
 export default function WorkOrderDetail() {
   const navigate = useNavigate()
   const location = useLocation()
@@ -350,7 +441,25 @@ export default function WorkOrderDetail() {
           'MINISTER' &&
         (canShowDesignatedWorkOrderCreate(apiRoleName, user) ||
           canShowDesignatedWorkOrderCreate(role, user))
-      if (!designatedSpecificMto && !crud.canApprove && crud.isResolved) {
+      const secretariatMajorDesignatedMto =
+        workOrder != null &&
+        isSecretariatDesignationType(workOrder.designationType) &&
+        workOrder.status.trim().toUpperCase().replace(/[\s-]+/g, '_') ===
+          'PENDING_AGENCY_APPROVAL' &&
+        resolveMaintenanceTypeKind(
+          displayMaintenanceType,
+          maintenanceTypeQuery.data?.find(
+            (option) => option.value === workOrder.maintenanceTypeId,
+          )?.code ?? workOrder.maintenanceType,
+        ) === 'major' &&
+        (canShowDesignatedWorkOrderCreate(apiRoleName, user) ||
+          canShowDesignatedWorkOrderCreate(role, user))
+      if (
+        !designatedSpecificMto &&
+        !secretariatMajorDesignatedMto &&
+        !crud.canApprove &&
+        crud.isResolved
+      ) {
         throw new Error('You do not have permission to approve this work order.')
       }
       const servicesAndParts = lineItems
@@ -365,7 +474,7 @@ export default function WorkOrderDetail() {
           notes: (row.notes ?? '').trim(),
         }))
 
-      if (designatedSpecificMto) {
+      if (designatedSpecificMto || secretariatMajorDesignatedMto) {
         return reviewWorkOrderAsSpecificMto(workOrderId, {
           remarks,
           services_and_parts: servicesAndParts.map(({ name, quantity, unit_price }) => ({
@@ -392,15 +501,21 @@ export default function WorkOrderDetail() {
         )?.code ?? workOrder?.maintenanceType ?? ''
       const statusOnSubmit = workOrder?.status.trim().toUpperCase() ?? ''
       const totalOnSubmit = sumLineItems(lineItems)
+      const escalationInput = {
+        maintenanceTypeLabel: displayMaintenanceType,
+        maintenanceTypeCode: maintenanceTypeCodeOnSubmit,
+        totalAmount: totalOnSubmit,
+      }
       const escalated =
-        isMtoRole &&
-        (statusOnSubmit === 'PENDING_MTO_APPROVAL' ||
-          statusOnSubmit === 'PENDING_SPECIFIC_MTO') &&
-        shouldEscalateWorkOrderMtoApproval({
-          maintenanceTypeLabel: displayMaintenanceType,
-          maintenanceTypeCode: maintenanceTypeCodeOnSubmit,
-          totalAmount: totalOnSubmit,
-        })
+        (isMtoRole &&
+          (statusOnSubmit === 'PENDING_MTO_APPROVAL' ||
+            statusOnSubmit === 'PENDING_SPECIFIC_MTO') &&
+          shouldEscalateWorkOrderMtoApproval(escalationInput)) ||
+        (statusOnSubmit === 'PENDING_AGENCY_APPROVAL' &&
+          isSecretariatDesignationType(workOrder?.designationType ?? '') &&
+          (canShowDesignatedWorkOrderCreate(apiRoleName, user) ||
+            canShowDesignatedWorkOrderCreate(role, user)) &&
+          shouldEscalateWorkOrderMtoApproval(escalationInput))
       showSuccessToast(
         escalated
           ? 'Work order escalated successfully.'
@@ -738,6 +853,13 @@ export default function WorkOrderDetail() {
   const showSpecificMtoServices = Boolean(
     workOrder && isMinisterDesignation && isPendingSpecificMto && designatedMto,
   )
+  const showSecretariatMajorMtoServices = Boolean(
+    workOrder &&
+      secretariatWorkOrder &&
+      isPendingAgencyApproval &&
+      isMajorType &&
+      designatedMto,
+  )
   const hideMinisterSpecificMtoServices = Boolean(
     workOrder &&
       isMinisterDesignation &&
@@ -748,15 +870,21 @@ export default function WorkOrderDetail() {
   const servicesTableAllowed =
     (canShowServicesPartsTable ||
       showSpecificMtoServices ||
+      showSecretariatMajorMtoServices ||
       showNonDesignatedAgencyMtoServices) &&
     (!showMinisterAgencyMtoForward || showNonDesignatedAgencyMtoServices) &&
     !hideMinisterSpecificMtoServices
   const servicesTableEditable =
     servicesTableAllowed &&
-    (canEditServicesParts || showSpecificMtoServices || showNonDesignatedAgencyMtoServices)
+    (canEditServicesParts ||
+      showSpecificMtoServices ||
+      showSecretariatMajorMtoServices ||
+      showNonDesignatedAgencyMtoServices)
   const canMutateServiceRows =
     servicesTableAllowed &&
-    (canAddLineItems || showNonDesignatedAgencyMtoServices)
+    (canAddLineItems ||
+      showSecretariatMajorMtoServices ||
+      showNonDesignatedAgencyMtoServices)
   const showSpecificMtoDecision =
     showSpecificMtoServices &&
     workOrder?.estimatedCost == null &&
@@ -764,9 +892,13 @@ export default function WorkOrderDetail() {
     specificMtoThresholdAccepted
   const specificMtoShouldEscalate =
     showSpecificMtoServices && !specificMtoThresholdAccepted
-  const showEscalateAction = shouldShowEscalate || specificMtoShouldEscalate
+  const secretariatMajorShouldEscalate =
+    showSecretariatMajorMtoServices && hasServiceParts
+  const showEscalateAction =
+    shouldShowEscalate || specificMtoShouldEscalate || secretariatMajorShouldEscalate
   const canShowApproveButton =
     showSpecificMtoServices ||
+    secretariatMajorShouldEscalate ||
     (hasServiceParts &&
       showApproveRejectActions &&
       crud.isResolved &&
@@ -1099,43 +1231,11 @@ export default function WorkOrderDetail() {
                       value={report.description}
                     />
                   </div>
-                  <div className="space-y-2">
-                    <Label>Proof Attachments</Label>
-                    {report.proofAttachments.length === 0 ? (
-                      <Input
-                        readOnly
-                        value=""
-                        placeholder="—"
-                        className="bg-[#f8f8f9]"
-                      />
-                    ) : (
-                      <div className="flex flex-wrap gap-2">
-                        {report.proofAttachments.map((attachment) => (
-                          <div
-                            key={attachment.id}
-                            className="inline-flex items-center gap-2 rounded-full border border-[#bfdbfe] bg-[#eff6ff] px-3 py-2 text-sm text-[var(--fms-primary)]"
-                          >
-                            <CloudUpload className="h-4 w-4 shrink-0" />
-                            {attachment.downloadUrl ? (
-                              <a
-                                href={attachment.downloadUrl}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="font-medium hover:underline"
-                              >
-                                {attachment.fileName}
-                              </a>
-                            ) : (
-                              <span className="font-medium">{attachment.fileName}</span>
-                            )}
-                            <span className="text-[var(--fms-text-subheading)]">
-                              {attachment.sizeLabel}
-                            </span>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
+                  <ProblemReportProofAttachments
+                    workOrderId={workOrderId}
+                    reportId={report.id}
+                    fallback={report.proofAttachments}
+                  />
                 </div>
               ))}
             </div>

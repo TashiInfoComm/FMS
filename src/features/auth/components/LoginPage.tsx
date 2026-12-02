@@ -23,7 +23,12 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { requestForgotPassword } from "@/features/auth/lib/forgot-password-api";
 import { consumeLogoutNotice, queryClient } from "@/lib/query-client";
-import { apiGet, apiPost } from "@/services/apiClient";
+import {
+  apiGet,
+  apiPost,
+  extractTokensFromAuthPayload,
+  resumeApiRequests,
+} from "@/services/apiClient";
 import { useUserStore } from "@/services/user-store";
 import { showErrorToast, showSuccessToast } from "@/shared/lib/toast";
 
@@ -85,6 +90,7 @@ export function LoginPage() {
   const setUser = useUserStore((state) => state.setUser);
 
   useEffect(() => {
+    resumeApiRequests();
     const message = consumeLogoutNotice();
     if (message) showSuccessToast(message);
   }, []);
@@ -159,17 +165,7 @@ export function LoginPage() {
       const response = await loginMutation.mutateAsync(values);
 
       // Accept multiple token key shapes because auth payloads differ across environments.
-      const accessToken =
-        response.accessToken ??
-        response.access_token ??
-        response.data?.accessToken ??
-        response.data?.access_token ??
-        response.token;
-      const refreshToken =
-        response.refreshToken ??
-        response.refresh_token ??
-        response.data?.refreshToken ??
-        response.data?.refresh_token;
+      const { accessToken, refreshToken } = extractTokensFromAuthPayload(response);
 
       if (!accessToken) {
         throw new Error("Login succeeded but no access token was returned.");

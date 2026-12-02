@@ -24,7 +24,7 @@ import {
 } from '@/shared/components/TableRowActionButtons'
 import { TablePagination } from '@/shared/components/TablePagination'
 import { useRouteCrudPermissions } from '@/shared/hooks/useRouteCrudPermissions'
-import { formatTripStatusLabel } from '@/features/trips/lib/trip-form-utils'
+import { canShowRateDriverPage, formatTripStatusLabel } from '@/features/trips/lib/trip-form-utils'
 import { cn } from '@/lib/utils'
 
 const TABLE_COLUMN_COUNT = 8
@@ -184,15 +184,17 @@ export default function DriverFeedback() {
                         </Badge>
                       </td>
                       <td className="px-4 py-3">
-                        <DetailRowActionButton
-                          name={row.tripType}
-                          tooltip={
-                            row.feedbackStatus === 'Completed'
-                              ? 'View feedback'
-                              : 'Rate driver'
-                          }
-                          onClick={() => openRateDriver(row)}
-                        />
+                        {canShowRateDriverPage(row) ? (
+                          <DetailRowActionButton
+                            name={row.tripType}
+                            tooltip={
+                              row.feedbackStatus === 'Completed'
+                                ? 'View feedback'
+                                : 'Rate driver'
+                            }
+                            onClick={() => openRateDriver(row)}
+                          />
+                        ) : null}
                       </td>
                     </tr>
                   ))
@@ -252,15 +254,17 @@ export default function DriverFeedback() {
                       {row.feedbackStatus}
                     </Badge>
                   </MobileListField>
-                  <div className={`mt-3 ${rowActionsContainerClassName}`}>
-                    <DetailRowActionButton
-                      name={row.tripType}
-                      tooltip={
-                        row.feedbackStatus === 'Completed' ? 'View feedback' : 'Rate driver'
-                      }
-                      onClick={() => openRateDriver(row)}
-                    />
-                  </div>
+                  {canShowRateDriverPage(row) ? (
+                    <div className={`mt-3 ${rowActionsContainerClassName}`}>
+                      <DetailRowActionButton
+                        name={row.tripType}
+                        tooltip={
+                          row.feedbackStatus === 'Completed' ? 'View feedback' : 'Rate driver'
+                        }
+                        onClick={() => openRateDriver(row)}
+                      />
+                    </div>
+                  ) : null}
                 </MobileListCard>
               ))
             )}

@@ -55,8 +55,8 @@ export function FleetPositionMap() {
   const live = useVehicleLivePositions(allowed)
 
   const vehiclesQuery = useQuery({
-    queryKey: ['vehicles', 'fleet-map'],
-    queryFn: fetchVehicles,
+    queryKey: ['vehicles', 'fleet-map', 'has-gps'],
+    queryFn: () => fetchVehicles({ hasGps: true }),
     enabled: allowed,
     staleTime: 60_000,
   })

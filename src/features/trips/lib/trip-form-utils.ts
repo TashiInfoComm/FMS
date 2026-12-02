@@ -116,6 +116,19 @@ export function isLongTrip(label: string, code?: string): boolean {
   return `${label} ${code ?? ''}`.toLowerCase().includes('long')
 }
 
+/** Rate Driver is only for a completed long trip that has been extended. */
+export function canShowRateDriverPage(trip: {
+  tripType: string
+  tripTypeCode?: string
+  tripStatus: string
+  tripStatusCode?: string
+  extensionStatus?: string
+}): boolean {
+  const status = normalizeTripStatusCode(trip.tripStatusCode || trip.tripStatus)
+  const extension = normalizeExtensionStatus(trip.extensionStatus ?? '')
+  return status === 'COMPLETED' && extension === 'EXTENDED' && isLongTrip(trip.tripType, trip.tripTypeCode)
+}
+
 export function formatTripDisplayDate(value: string): string {
   const trimmed = value.trim()
   if (!trimmed) return '—'

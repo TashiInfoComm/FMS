@@ -24,9 +24,10 @@ import {
   type AssignDesignatedVehicleFormValues,
 } from '@/features/designated-vehicle/lib/designated-vehicle-types'
 import { fetchAllDriverVehicleAssignmentsByVehicleId } from '@/features/vehicles/lib/driver-vehicle-assignments-api'
-import { fetchVehicles } from '@/features/vehicles/lib/vehicles-api'
+import { fetchVehiclesPage } from '@/features/vehicles/lib/vehicles-api'
 import { searchUserDetailByCid } from '@/features/user/lib/users-api'
 import { SearchableAutocomplete } from '@/shared/components/SearchableAutocomplete'
+import { usePagedDropdown } from '@/shared/hooks/usePagedDropdown'
 import { showErrorToast, showSuccessToast } from '@/shared/lib/toast'
 
 const EMPTY_FORM: AssignDesignatedVehicleFormValues = {
@@ -71,12 +72,16 @@ export function AssignDesignatedVehicleDialog({
   const [form, setForm] = useState<AssignDesignatedVehicleFormValues>(EMPTY_FORM)
   const [cidInput, setCidInput] = useState('')
   const [formInitialized, setFormInitialized] = useState(!isEdit)
+  const [vehicleSearch, setVehicleSearch] = useState('')
 
-  const vehiclesQuery = useQuery({
+  const vehicles = usePagedDropdown({
     queryKey: ['designated-vehicle', 'vehicles-select'],
-    queryFn: fetchVehicles,
+    search: vehicleSearch,
     enabled: open && !isEdit,
-    staleTime: 60_000,
+    fetchPage: async (page, pageSize, query) => {
+      const result = await fetchVehiclesPage(query, page, pageSize)
+      return { rows: result.rows, totalPages: result.totalPages }
+    },
   })
 
   const editDetailQuery = useQuery({
@@ -107,13 +112,13 @@ export function AssignDesignatedVehicleDialog({
 
   const vehicleOptions = useMemo(
     () =>
-      (vehiclesQuery.data ?? []).map((vehicle) => ({
+      vehicles.rows.map((vehicle) => ({
         value: vehicle.id,
         label: vehicle.registration_number || vehicle.id,
         description: vehicle.makeModel || undefined,
         searchText: [vehicle.registration_number, vehicle.makeModel, vehicle.id].join(' '),
       })),
-    [vehiclesQuery.data],
+    [vehicles.rows],
   )
 
   const activeVehicleId = isEdit ? editVehicleId?.trim() ?? '' : form.vehicleId.trim()
@@ -339,7 +344,12 @@ export function AssignDesignatedVehicleDialog({
                     setForm((prev) => ({ ...prev, vehicleId, driverName: '' }))
                   }
                   options={vehicleOptions}
-                  loading={vehiclesQuery.isLoading}
+                  loading={vehicles.isLoading}
+                  hasMore={vehicles.hasMore}
+                  loadingMore={vehicles.isFetchingNextPage}
+                  onLoadMore={vehicles.fetchNextPage}
+                  onQueryChange={setVehicleSearch}
+                  remoteSearch
                   placeholder="Select Vehicle"
                   searchPlaceholder="Search vehicle…"
                   emptyMessage="No vehicles found."

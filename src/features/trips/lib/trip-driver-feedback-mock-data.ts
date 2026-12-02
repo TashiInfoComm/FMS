@@ -14,6 +14,7 @@ export type DriverFeedbackListItem = {
   id: string
   tripId: string
   tripType: string
+  tripTypeCode?: string
   date: string
   origin: string
   destination: string
@@ -24,6 +25,7 @@ export type DriverFeedbackListItem = {
   vehicleId?: string
   tripStatus: string
   tripStatusCode?: string
+  extensionStatus?: string
   extensionStatusLabel?: string
   pickupRequired?: boolean
   feedbackLegs: number[]

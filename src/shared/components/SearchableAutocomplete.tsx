@@ -42,6 +42,56 @@ export type SearchableAutocompleteProps = {
   className?: string
   /** Shows a Remove action when a value is already selected. */
   clearable?: boolean
+  /** Ask the parent for the next page when the option list is scrolled to the end. */
+  hasMore?: boolean
+  loadingMore?: boolean
+  onLoadMore?: () => void
+  /** Fired as the user types. Use with `remoteSearch` when the API filters the page. */
+  onQueryChange?: (query: string) => void
+  /** Skip client filtering and show the options the parent already loaded. */
+  remoteSearch?: boolean
+}
+
+export function useAutocompleteLoadMore(
+  listRef: RefObject<HTMLElement | null>,
+  open: boolean,
+  onLoadMore: (() => void) | undefined,
+  hasMore: boolean,
+  loadingMore: boolean,
+  itemCount = 0,
+) {
+  const stateRef = useRef({ onLoadMore, hasMore, loadingMore })
+  stateRef.current = { onLoadMore, hasMore, loadingMore }
+
+  useEffect(() => {
+    if (!open || !onLoadMore) return
+
+    let cleanup: (() => void) | undefined
+    const maybeLoadMore = (el: HTMLElement) => {
+      const state = stateRef.current
+      if (!state.onLoadMore || !state.hasMore || state.loadingMore) return
+      const nearEnd = el.scrollTop + el.clientHeight >= el.scrollHeight - 48
+      const notScrollable = el.scrollHeight <= el.clientHeight + 4
+      if (nearEnd || notScrollable) state.onLoadMore()
+    }
+    const attach = () => {
+      cleanup?.()
+      const el = listRef.current
+      if (!el) return
+
+      const onScroll = () => maybeLoadMore(el)
+      el.addEventListener('scroll', onScroll)
+      maybeLoadMore(el)
+      cleanup = () => el.removeEventListener('scroll', onScroll)
+    }
+
+    attach()
+    const frame = requestAnimationFrame(attach)
+    return () => {
+      cancelAnimationFrame(frame)
+      cleanup?.()
+    }
+  }, [open, onLoadMore, listRef, itemCount, hasMore, loadingMore])
 }
 
 export function filterOptions(options: SearchableAutocompleteOption[], query: string) {
@@ -181,6 +231,11 @@ export function SearchableAutocomplete({
   side = 'bottom',
   className,
   clearable = false,
+  hasMore = false,
+  loadingMore = false,
+  onLoadMore,
+  onQueryChange,
+  remoteSearch = false,
 }: SearchableAutocompleteProps) {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
@@ -188,6 +243,7 @@ export function SearchableAutocomplete({
   const panelRef = useRef<HTMLDivElement>(null)
   const listRef = useRef<HTMLDivElement>(null)
   const searchInputRef = useRef<HTMLInputElement>(null)
+  const [pinned, setPinned] = useState<SearchableAutocompleteOption | null>(null)
   useModalScrollableList(listRef, open)
   useAnchoredAutocompletePanel(open, containerRef, panelRef, side)
 
@@ -213,12 +269,23 @@ export function SearchableAutocomplete({
     return () => document.removeEventListener('pointerdown', onPointerDown)
   }, [open])
 
-  const filtered = useMemo(() => filterOptions(options, query), [options, query])
+  useEffect(() => {
+    if (!onQueryChange) return
+    const timer = window.setTimeout(() => onQueryChange(query), 300)
+    return () => window.clearTimeout(timer)
+  }, [query, onQueryChange])
 
-  const selected = useMemo(
-    () => options.find((option) => option.value === value),
-    [options, value],
+  const filtered = useMemo(
+    () => (remoteSearch ? options : filterOptions(options, query)),
+    [options, query, remoteSearch],
   )
+  useAutocompleteLoadMore(listRef, open, onLoadMore, hasMore, loadingMore, filtered.length)
+
+  const selected = useMemo(() => {
+    const match = options.find((option) => option.value === value)
+    if (match) return match
+    return pinned?.value === value ? pinned : undefined
+  }, [options, pinned, value])
 
   const busy = disabled || loading
   const searchDisabled = disabled
@@ -288,7 +355,7 @@ export function SearchableAutocomplete({
             </div>
             <div
               ref={listRef}
-              className="max-h-52 overflow-y-auto overscroll-contain p-1"
+              className="max-h-80 overflow-y-auto overscroll-contain p-1"
             >
               {clearable && value.trim() ? (
                 <button
@@ -327,6 +394,7 @@ export function SearchableAutocomplete({
                       )}
                       onPointerDown={(event) => {
                         event.preventDefault()
+                        setPinned(option)
                         onChange(option.value)
                         closeDropdown()
                       }}
@@ -343,6 +411,11 @@ export function SearchableAutocomplete({
                   )
                 })
               )}
+              {loadingMore ? (
+                <p className="px-2 py-3 text-sm text-[var(--fms-text-subheading)]">
+                  Loading more…
+                </p>
+              ) : null}
             </div>
           </div>
           </FocusScope>

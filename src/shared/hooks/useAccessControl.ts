@@ -6,7 +6,7 @@ import { useNavigate } from 'react-router-dom'
 import { fetchUserSidebarMenus, menusEmbedSubMenuActions } from '@/features/modules/lib/menus-api'
 import { queryClient } from '@/lib/query-client'
 import { setMyActiveRole } from '@/services/active-role-api'
-import { tryRefreshAccessToken } from '@/services/apiClient'
+import { storeSessionTokensFromPayload, tryRefreshAccessToken } from '@/services/apiClient'
 import { useUserStore } from '@/services/user-store'
 import { type Permission, type Role } from '@/shared/constants/access-control'
 import { buildEffectivePermissionCodes } from '@/shared/lib/nav-permission-codes'
@@ -140,13 +140,15 @@ export function useAccessControl() {
     setIsSwitchingRole(true)
     void (async () => {
       try {
-        await setMyActiveRole(roleName)
+        const roleResponse = await setMyActiveRole(roleName)
         const refreshed = await tryRefreshAccessToken()
+        const sessionUpdated =
+          refreshed || storeSessionTokensFromPayload(roleResponse)
         applyLocalRole(nextRole)
         // Open screens keep data for 60s; reload them under the refreshed token.
         void queryClient.invalidateQueries()
         navigate('/dashboard', { replace: true })
-        if (!refreshed) {
+        if (!sessionUpdated) {
           showErrorToast('Role was updated, but the session could not be refreshed.')
         }
       } catch (error) {

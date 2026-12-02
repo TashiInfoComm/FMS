@@ -206,6 +206,7 @@ export function quotaRequestsListPath(
   page: number,
   pageSize: number,
   requestChannel = '',
+  vehicleId = '',
 ) {
   const params = new URLSearchParams()
   params.set('page', String(page))
@@ -216,6 +217,8 @@ export function quotaRequestsListPath(
   if (status && status !== 'all') params.set('status', status)
   const channel = requestChannel.trim()
   if (channel) params.set('request_channel', channel)
+  const vehicle = vehicleId.trim()
+  if (vehicle) params.set('vehicle_id', vehicle)
   return `/fuel/quota-requests?${params.toString()}`
 }
 
@@ -225,9 +228,10 @@ export async function fetchQuotaRequestsPage(
   page: number,
   pageSize: number,
   requestChannel = '',
+  vehicleId = '',
 ): Promise<QuotaRequestsPageResult> {
   const payload = await apiGet<unknown>(
-    quotaRequestsListPath(search, statusFilter, page, pageSize, requestChannel),
+    quotaRequestsListPath(search, statusFilter, page, pageSize, requestChannel, vehicleId),
   )
   const records = extractQuotaRequestList(payload)
   const rows = records

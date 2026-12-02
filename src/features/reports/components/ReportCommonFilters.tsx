@@ -1,15 +1,15 @@
-import { useMemo } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useMemo, useState } from 'react'
 
 import { Input } from '@/components/ui/input'
-import { fetchReportAgencyOptions } from '@/features/reports/lib/report-agency-api'
+import { fetchReportAgencyOptionsPage } from '@/features/reports/lib/report-agency-api'
 import type { ReportOrgFilterValues } from '@/features/reports/lib/report-common-filters'
 import {
-  fetchAdminDepartmentGroupNodes,
-  fetchAdminDivisionGroupNodes,
-  fetchAdminSubDivisionGroupNodes,
+  fetchAdminDepartmentGroupNodesPage,
+  fetchAdminDivisionGroupNodesPage,
+  fetchAdminSubDivisionGroupNodesPage,
 } from '@/features/vehicles/lib/vehicle-agency-assignment-api'
 import { SearchableAutocomplete } from '@/shared/components/SearchableAutocomplete'
+import { usePagedDropdown } from '@/shared/hooks/usePagedDropdown'
 import { cn } from '@/lib/utils'
 import { todayDateInputValue } from '@/shared/lib/date-input'
 
@@ -40,9 +40,12 @@ const ORG_ALL = 'all'
 function orgNodesToOptions(
   nodes: { id: string; name: string; code?: string | null }[],
   allLabel: string,
+  hideAll?: 'hide-all',
 ) {
   return [
-    { value: ORG_ALL, label: allLabel, searchText: 'all' },
+    ...(hideAll
+      ? []
+      : [{ value: ORG_ALL, label: allLabel, searchText: 'all' }]),
     ...nodes.map((node) => ({
       value: node.id,
       label: node.name,
@@ -112,62 +115,101 @@ export function ReportDateRangeFilters({
 
 /** Cascading Agency → Department → Division → Sub-division filters. */
 export function ReportOrgFilters({ org, onOrgChange, className }: ReportOrgFiltersProps) {
-  const agenciesQuery = useQuery({
+  const [agencySearch, setAgencySearch] = useState('')
+  const [departmentSearch, setDepartmentSearch] = useState('')
+  const [divisionSearch, setDivisionSearch] = useState('')
+  const [subDivisionSearch, setSubDivisionSearch] = useState('')
+
+  const agencies = usePagedDropdown({
     queryKey: ['report-agency-options'],
-    queryFn: fetchReportAgencyOptions,
-    staleTime: 60_000,
+    search: agencySearch,
+    fetchPage: fetchReportAgencyOptionsPage,
   })
 
-  const departmentsQuery = useQuery({
+  const departments = usePagedDropdown({
     queryKey: ['report-department-options', org.agencyCode, org.agencyId],
-    queryFn: () => fetchAdminDepartmentGroupNodes(org.agencyCode, org.agencyId),
+    search: departmentSearch,
     enabled: Boolean(org.agencyId && org.agencyCode),
-    staleTime: 60_000,
+    fetchPage: (page, pageSize, search) =>
+      fetchAdminDepartmentGroupNodesPage(org.agencyCode, org.agencyId, page, pageSize, search),
   })
 
-  const divisionsQuery = useQuery({
+  const divisions = usePagedDropdown({
     queryKey: ['report-division-options', org.departmentCode, org.departmentId],
-    queryFn: () => fetchAdminDivisionGroupNodes(org.departmentCode, org.departmentId),
+    search: divisionSearch,
     enabled: Boolean(org.departmentId && org.departmentCode),
-    staleTime: 60_000,
+    fetchPage: (page, pageSize, search) =>
+      fetchAdminDivisionGroupNodesPage(
+        org.departmentCode,
+        org.departmentId,
+        page,
+        pageSize,
+        search,
+      ),
   })
 
-  const subDivisionsQuery = useQuery({
+  const subDivisions = usePagedDropdown({
     queryKey: ['report-sub-division-options', org.divisionCode, org.divisionId],
-    queryFn: () => fetchAdminSubDivisionGroupNodes(org.divisionCode, org.divisionId),
+    search: subDivisionSearch,
     enabled: Boolean(org.divisionId && org.divisionCode),
-    staleTime: 60_000,
+    fetchPage: (page, pageSize, search) =>
+      fetchAdminSubDivisionGroupNodesPage(
+        org.divisionCode,
+        org.divisionId,
+        page,
+        pageSize,
+        search,
+      ),
   })
 
   const agencyOptions = useMemo(
     () => [
-      {
-        value: ORG_ALL,
-        label: 'Agency: All',
-        searchText: 'all agencies',
-      },
-      ...(agenciesQuery.data ?? []).map((option) => ({
+      ...(agencySearch.trim()
+        ? []
+        : [
+            {
+              value: ORG_ALL,
+              label: 'Agency: All',
+              searchText: 'all agencies',
+            },
+          ]),
+      ...agencies.rows.map((option) => ({
         value: option.value,
         label: option.label,
         searchText: option.searchText ?? option.label,
       })),
     ],
-    [agenciesQuery.data],
+    [agencySearch, agencies.rows],
   )
 
   const departmentOptions = useMemo(
-    () => orgNodesToOptions(departmentsQuery.data ?? [], 'Department: All'),
-    [departmentsQuery.data],
+    () =>
+      orgNodesToOptions(
+        departments.rows,
+        'Department: All',
+        departmentSearch.trim() ? 'hide-all' : undefined,
+      ),
+    [departmentSearch, departments.rows],
   )
 
   const divisionOptions = useMemo(
-    () => orgNodesToOptions(divisionsQuery.data ?? [], 'Division: All'),
-    [divisionsQuery.data],
+    () =>
+      orgNodesToOptions(
+        divisions.rows,
+        'Division: All',
+        divisionSearch.trim() ? 'hide-all' : undefined,
+      ),
+    [divisionSearch, divisions.rows],
   )
 
   const subDivisionOptions = useMemo(
-    () => orgNodesToOptions(subDivisionsQuery.data ?? [], 'Sub-division: All'),
-    [subDivisionsQuery.data],
+    () =>
+      orgNodesToOptions(
+        subDivisions.rows,
+        'Sub-division: All',
+        subDivisionSearch.trim() ? 'hide-all' : undefined,
+      ),
+    [subDivisionSearch, subDivisions.rows],
   )
 
   const handleAgencyChange = (next: string) => {
@@ -184,7 +226,7 @@ export function ReportOrgFilters({ org, onOrgChange, className }: ReportOrgFilte
       return
     }
 
-    const selected = agenciesQuery.data?.find((option) => option.value === next)
+    const selected = agencies.rows.find((option) => option.value === next)
     onOrgChange({
       agencyId: next,
       agencyCode: selected?.code ?? '',
@@ -208,7 +250,7 @@ export function ReportOrgFilters({ org, onOrgChange, className }: ReportOrgFilte
       return
     }
 
-    const selected = departmentsQuery.data?.find((node) => node.id === next)
+    const selected = departments.rows.find((node) => node.id === next)
     onOrgChange({
       departmentId: next,
       departmentCode: selected?.code ?? '',
@@ -228,7 +270,7 @@ export function ReportOrgFilters({ org, onOrgChange, className }: ReportOrgFilte
       return
     }
 
-    const selected = divisionsQuery.data?.find((node) => node.id === next)
+    const selected = divisions.rows.find((node) => node.id === next)
     onOrgChange({
       divisionId: next,
       divisionCode: selected?.code ?? '',
@@ -254,7 +296,12 @@ export function ReportOrgFilters({ org, onOrgChange, className }: ReportOrgFilte
         value={org.agencyId || ORG_ALL}
         onChange={handleAgencyChange}
         options={agencyOptions}
-        loading={agenciesQuery.isLoading}
+        loading={agencies.isLoading}
+        hasMore={agencies.hasMore}
+        loadingMore={agencies.isFetchingNextPage}
+        onLoadMore={agencies.fetchNextPage}
+        onQueryChange={setAgencySearch}
+        remoteSearch
         placeholder="Agency: All"
         searchPlaceholder="Search agency…"
         emptyMessage="No matching agency."
@@ -267,7 +314,12 @@ export function ReportOrgFilters({ org, onOrgChange, className }: ReportOrgFilte
         value={org.departmentId || ORG_ALL}
         onChange={handleDepartmentChange}
         options={departmentOptions}
-        loading={departmentsQuery.isLoading}
+        loading={departments.isLoading}
+        hasMore={departments.hasMore}
+        loadingMore={departments.isFetchingNextPage}
+        onLoadMore={departments.fetchNextPage}
+        onQueryChange={setDepartmentSearch}
+        remoteSearch
         disabled={!org.agencyId}
         placeholder="Department: All"
         searchPlaceholder="Search department…"
@@ -281,7 +333,12 @@ export function ReportOrgFilters({ org, onOrgChange, className }: ReportOrgFilte
         value={org.divisionId || ORG_ALL}
         onChange={handleDivisionChange}
         options={divisionOptions}
-        loading={divisionsQuery.isLoading}
+        loading={divisions.isLoading}
+        hasMore={divisions.hasMore}
+        loadingMore={divisions.isFetchingNextPage}
+        onLoadMore={divisions.fetchNextPage}
+        onQueryChange={setDivisionSearch}
+        remoteSearch
         disabled={!org.departmentId}
         placeholder="Division: All"
         searchPlaceholder="Search division…"
@@ -295,7 +352,12 @@ export function ReportOrgFilters({ org, onOrgChange, className }: ReportOrgFilte
         value={org.subDivisionId || ORG_ALL}
         onChange={handleSubDivisionChange}
         options={subDivisionOptions}
-        loading={subDivisionsQuery.isLoading}
+        loading={subDivisions.isLoading}
+        hasMore={subDivisions.hasMore}
+        loadingMore={subDivisions.isFetchingNextPage}
+        onLoadMore={subDivisions.fetchNextPage}
+        onQueryChange={setSubDivisionSearch}
+        remoteSearch
         disabled={!org.divisionId}
         placeholder="Sub-division: All"
         searchPlaceholder="Search sub-division…"

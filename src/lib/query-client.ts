@@ -13,6 +13,7 @@ export const queryClient = new QueryClient({
 
 /** Drop every cached query so the next signed-in user cannot see the previous user's lists. */
 export function clearAppQueryCache() {
+  void queryClient.cancelQueries()
   queryClient.clear()
 }
 

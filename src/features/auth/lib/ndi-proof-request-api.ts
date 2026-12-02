@@ -5,7 +5,7 @@ import {
   type FetchedPerson,
 } from "@/features/user/lib/users-api";
 import type { ApiRecord } from "@/features/user/lib/roles-api";
-import { apiPost } from "@/services/apiClient";
+import { apiPost, extractTokensFromAuthPayload } from "@/services/apiClient";
 
 export type NdiProofIntent = "login" | "registration";
 
@@ -127,42 +127,16 @@ export type ParsedNdiCallback =
   | { kind: "pending" }
   | { kind: "error"; message: string }
 
-function pickCbString(obj: ApiRecord, keys: readonly string[]): string | null {
-  for (const k of keys) {
-    const v = obj[k]
-    if (typeof v === "string" && v.trim()) return v.trim()
-  }
-  return null
-}
-
 /**
  * Pulls Bearer tokens from the callback envelope (`data`, entity, root) — login flows often nest them beside identity.
  */
 export function extractNdiCallbackAuth(raw: unknown, entity: ApiRecord | null): NdiCallbackAuthTokens | null {
-  if (!raw || typeof raw !== "object") return null
-  const root = raw as ApiRecord
-  const nested = root.data ?? root.result
-  const sources: ApiRecord[] = []
-  if (nested && typeof nested === "object" && !Array.isArray(nested)) {
-    sources.push(nested as ApiRecord)
-  }
-  if (entity) sources.push(entity)
-  sources.push(root)
-
-  const seen = new Set<unknown>()
-  for (const obj of sources) {
-    if (!obj || seen.has(obj)) continue
-    seen.add(obj)
-    const accessToken =
-      pickCbString(obj, ["accessToken", "access_token", "token"]) ??
-      null
-    if (!accessToken) continue
-    const refreshToken =
-      pickCbString(obj, ["refreshToken", "refresh_token"]) ?? null
-    return { accessToken, refreshToken }
-  }
-
-  return null
+  const fromRaw = extractTokensFromAuthPayload(raw)
+  const fromEntity = entity ? extractTokensFromAuthPayload(entity) : null
+  const accessToken = fromRaw.accessToken ?? fromEntity?.accessToken ?? null
+  const refreshToken = fromRaw.refreshToken ?? fromEntity?.refreshToken ?? null
+  if (!accessToken) return null
+  return { accessToken, refreshToken }
 }
 
 /**

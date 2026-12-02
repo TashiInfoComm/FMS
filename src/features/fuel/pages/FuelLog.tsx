@@ -6,6 +6,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { DesignatedTypeListFilter } from '@/features/fuel/components/DesignatedTypeListFilter'
+import { VehicleListFilter } from '@/features/fuel/components/VehicleListFilter'
 import { FuelTableListToolbar } from '@/features/fuel/components/FuelTableListToolbar'
 import { FuelLogStatusCell } from '@/features/fuel/components/FuelLogStatusCell'
 import {
@@ -35,6 +36,7 @@ import { useRouteCrudPermissions } from '@/shared/hooks/useRouteCrudPermissions'
 import {
   canFilterDesignatedVehicleLists,
   canShowDesignatedFuelLogCreate,
+  roleMatches,
 } from '@/shared/lib/designated-mto-access'
 
 const TABLE_COLUMNS = [
@@ -55,15 +57,20 @@ export default function FuelLog() {
   const showDesignatedTypeFilter =
     canFilterDesignatedVehicleLists(apiRoleName, user) ||
     canFilterDesignatedVehicleLists(role, user)
+  const showVehicleFilter =
+    roleMatches(apiRoleName, 'fms-mto') || roleMatches(role, 'fms-mto')
   const [search, setSearch] = useState('')
+  const [vehicleId, setVehicleId] = useState('')
   const [designationType, setDesignationType] = useState('')
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(10)
   const designationTypeParam = showDesignatedTypeFilter ? designationType : ''
+  const vehicleIdParam = showVehicleFilter ? vehicleId : ''
 
   const listQuery = useQuery({
-    queryKey: ['fuel-logs', search, designationTypeParam, page, pageSize],
-    queryFn: () => fetchFuelLogsPage(search, page, pageSize, designationTypeParam),
+    queryKey: ['fuel-logs', search, designationTypeParam, vehicleIdParam, page, pageSize],
+    queryFn: () =>
+      fetchFuelLogsPage(search, page, pageSize, designationTypeParam, vehicleIdParam),
     enabled: !crud.isResolved || crud.canRead,
     staleTime: 30_000,
   })
@@ -107,15 +114,26 @@ export default function FuelLog() {
             searchPlaceholder="Search driver, vehicle, status, date…"
             searchAriaLabel="Search fuel logs"
             leading={
-              showDesignatedTypeFilter ? (
-                <DesignatedTypeListFilter
-                  value={designationType}
-                  onChange={(next) => {
-                    setDesignationType(next)
-                    setPage(1)
-                  }}
-                />
-              ) : null
+              <>
+                {showVehicleFilter ? (
+                  <VehicleListFilter
+                    value={vehicleId}
+                    onChange={(next) => {
+                      setVehicleId(next)
+                      setPage(1)
+                    }}
+                  />
+                ) : null}
+                {showDesignatedTypeFilter ? (
+                  <DesignatedTypeListFilter
+                    value={designationType}
+                    onChange={(next) => {
+                      setDesignationType(next)
+                      setPage(1)
+                    }}
+                  />
+                ) : null}
+              </>
             }
           />
 
@@ -170,7 +188,7 @@ export default function FuelLog() {
                       colSpan={TABLE_COLUMNS.length + 1}
                       className="px-4 py-6 text-center text-[var(--fms-text-subheading)]"
                     >
-                      {search.trim() || designationTypeParam
+                      {search.trim() || designationTypeParam || vehicleIdParam
                         ? 'No fuel logs match your filters.'
                         : 'No fuel logs found.'}
                     </td>
@@ -230,7 +248,7 @@ export default function FuelLog() {
               </ListPanelMessage>
             ) : rows.length === 0 ? (
               <ListPanelMessage>
-                {search.trim() || designationTypeParam
+                {search.trim() || designationTypeParam || vehicleIdParam
                   ? 'No fuel logs match your filters.'
                   : 'No fuel logs found.'}
               </ListPanelMessage>

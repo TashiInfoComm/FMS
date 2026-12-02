@@ -513,6 +513,15 @@ function readTripDisplayStatus(record: ApiRecord): string {
   return readTripStatusCode(record) || '—'
 }
 
+function readTripTypeCode(record: ApiRecord): string {
+  const source = withNestedTripFields(record)
+  const direct = pickScalar(source, ['trip_type_code', 'tripTypeCode'])
+  if (direct) return direct
+  const block = pickNestedRecord(source, ['trip_type', 'tripType'])
+  if (!block) return ''
+  return pickScalar(block, ['code', 'trip_type_code', 'tripTypeCode'])
+}
+
 function readTripExtensionStatus(record: ApiRecord): string {
   const direct = pickScalar(record, ['extension_status', 'extensionStatus'])
   if (direct) return direct
@@ -2527,6 +2536,8 @@ export function mapDriverFeedbackListRow(
   const statusCode = readTripStatusCode(source)
   const status = readTripDisplayStatus(source)
   const tripType = resolveTripTypeLabel(source, lookups?.tripTypes) || '—'
+  const tripTypeCode = readTripTypeCode(source)
+  const extensionStatus = readTripExtensionStatus(source)
   const driverId = pickAssignedDriverId(source)
   const vehicleId = pickAssignedVehicleId(source)
   const hasFeedback = readHasFeedback(source)
@@ -2543,6 +2554,7 @@ export function mapDriverFeedbackListRow(
     id: id || tripId,
     tripId: tripId || id || '—',
     tripType,
+    tripTypeCode: tripTypeCode || undefined,
     date: formatTripDisplayDate(journeyStartRaw),
     origin: pickScalar(source, ['origin', 'origin_location', 'from_location']) || '—',
     destination: readDestination(record),
@@ -2553,7 +2565,8 @@ export function mapDriverFeedbackListRow(
     vehicleId: vehicleId || undefined,
     tripStatus: status,
     tripStatusCode: statusCode || undefined,
-    extensionStatusLabel: readTripExtensionStatusLabel(source, readTripExtensionStatus(source)),
+    extensionStatus: extensionStatus || undefined,
+    extensionStatusLabel: readTripExtensionStatusLabel(source, extensionStatus),
     pickupRequired,
     feedbackLegs,
     pendingFeedbackLeg,

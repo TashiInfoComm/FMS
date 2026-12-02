@@ -6,6 +6,7 @@ import { useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { DesignatedTypeListFilter } from "@/features/fuel/components/DesignatedTypeListFilter";
+import { VehicleListFilter } from "@/features/fuel/components/VehicleListFilter";
 import { FuelTableListToolbar } from "@/features/fuel/components/FuelTableListToolbar";
 import {
   Select,
@@ -125,6 +126,7 @@ export default function QuotaRequestList() {
     canFilterDesignatedVehicleLists(apiRoleName, user) ||
     canFilterDesignatedVehicleLists(role, user);
   const [search, setSearch] = useState("");
+  const [vehicleId, setVehicleId] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [requestChannel, setRequestChannel] = useState("");
   const [page, setPage] = useState(1);
@@ -132,9 +134,24 @@ export default function QuotaRequestList() {
   const requestChannelParam = showDesignatedTypeFilter ? requestChannel : "";
 
   const listQuery = useQuery({
-    queryKey: ["fuel-quota-requests", search, statusFilter, requestChannelParam, page, pageSize],
+    queryKey: [
+      "fuel-quota-requests",
+      search,
+      statusFilter,
+      requestChannelParam,
+      vehicleId,
+      page,
+      pageSize,
+    ],
     queryFn: () =>
-      fetchQuotaRequestsPage(search, statusFilter, page, pageSize, requestChannelParam),
+      fetchQuotaRequestsPage(
+        search,
+        statusFilter,
+        page,
+        pageSize,
+        requestChannelParam,
+        vehicleId,
+      ),
     enabled: !crud.isResolved || crud.canRead,
     staleTime: 30_000,
   });
@@ -189,6 +206,13 @@ export default function QuotaRequestList() {
             searchAriaLabel="Search quota requests"
             leading={
               <>
+                <VehicleListFilter
+                  value={vehicleId}
+                  onChange={(next) => {
+                    setVehicleId(next);
+                    setPage(1);
+                  }}
+                />
                 {showDesignatedTypeFilter ? (
                   <DesignatedTypeListFilter
                     value={requestChannel}
@@ -273,7 +297,10 @@ export default function QuotaRequestList() {
                       colSpan={TABLE_COLUMNS.length + 1}
                       className="px-4 py-6 text-center text-[var(--fms-text-subheading)]"
                     >
-                      {search.trim() || statusFilter !== "all" || requestChannelParam
+                      {search.trim() ||
+                      statusFilter !== "all" ||
+                      requestChannelParam ||
+                      vehicleId
                         ? "No quota requests match your filters."
                         : "No quota requests found."}
                     </td>
@@ -358,7 +385,7 @@ export default function QuotaRequestList() {
               </ListPanelMessage>
             ) : rows.length === 0 ? (
               <ListPanelMessage>
-                {search.trim() || statusFilter !== "all" || requestChannelParam
+                {search.trim() || statusFilter !== "all" || requestChannelParam || vehicleId
                   ? "No quota requests match your filters."
                   : "No quota requests found."}
               </ListPanelMessage>

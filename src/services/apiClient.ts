@@ -13,10 +13,23 @@ function getAuthToken() {
   return localStorage.getItem("fms-access-token");
 }
 
+function readPersistedRefreshToken() {
+  try {
+    const raw = localStorage.getItem("fms-user-store");
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { state?: { refreshToken?: unknown } };
+    const value = parsed.state?.refreshToken;
+    return typeof value === "string" && value.trim() ? value.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
 function getRefreshToken() {
   return (
     localStorage.getItem("fms-refresh-token") ??
-    useUserStore.getState().refreshToken
+    useUserStore.getState().refreshToken ??
+    readPersistedRefreshToken()
   );
 }
 
@@ -26,6 +39,7 @@ function isRefreshSkippedPath(path: string) {
   return (
     normalized === "/auth/login" ||
     normalized === "/auth/refresh" ||
+    normalized === "/auth/logout" ||
     normalized === "/auth/forgot-password" ||
     normalized === "/auth/reset-password"
   );
@@ -36,7 +50,8 @@ function skipsSessionClearOnUnauthorized(path: string) {
   const normalized = path.startsWith("/") ? path : `/${path}`;
   return (
     normalized === "/auth/forgot-password" ||
-    normalized === "/auth/reset-password"
+    normalized === "/auth/reset-password" ||
+    normalized === "/auth/logout"
   );
 }
 
@@ -45,43 +60,109 @@ type TokenPayload = Record<string, unknown>;
 function pickString(obj: unknown, keys: string[]): string | null {
   if (!obj || typeof obj !== "object") return null;
   const record = obj as TokenPayload;
+  const entries = Object.entries(record);
   for (const key of keys) {
-    const value = record[key];
+    const match = entries.find(
+      ([name]) => name.toLowerCase() === key.toLowerCase(),
+    );
+    if (!match) continue;
+    const value = match[1];
     if (typeof value === "string" && value.trim()) return value.trim();
   }
   return null;
 }
 
+function asTokenRecord(value: unknown): TokenPayload | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  return value as TokenPayload;
+}
+
+function tokenSources(payload: unknown): TokenPayload[] {
+  const sources: TokenPayload[] = [];
+  const visit = (value: unknown, depth: number) => {
+    const record = asTokenRecord(value);
+    if (!record || sources.includes(record) || depth > 5) return;
+    sources.push(record);
+    for (const child of Object.values(record)) {
+      visit(child, depth + 1);
+    }
+  };
+  visit(payload, 0);
+  return sources;
+}
+
 /** Matches login/refresh response shapes used across environments. */
-function extractTokensFromAuthPayload(payload: unknown): {
+export function extractTokensFromAuthPayload(payload: unknown): {
   accessToken: string | null;
   refreshToken: string | null;
 } {
-  const data =
-    payload &&
-    typeof payload === "object" &&
-    "data" in payload &&
-    payload.data &&
-    typeof payload.data === "object"
-      ? (payload as { data: TokenPayload }).data
-      : null;
+  const sources = tokenSources(payload);
+  let accessToken: string | null = null;
+  let genericToken: string | null = null;
+  let refreshToken: string | null = null;
+  for (const source of sources) {
+    accessToken ??= pickString(source, ["accessToken", "access_token"]);
+    genericToken ??= pickString(source, ["token"]);
+    refreshToken ??= pickString(source, ["refreshToken", "refresh_token"]);
+  }
+  if (!refreshToken) {
+    for (const source of sources) {
+      const candidate = pickString(source, ["refresh"]);
+      if (candidate && candidate.length >= 20 && !/\s/.test(candidate)) {
+        refreshToken = candidate;
+        break;
+      }
+    }
+  }
+  return { accessToken: accessToken ?? genericToken, refreshToken };
+}
 
-  const accessToken =
-    pickString(payload, ["accessToken", "access_token", "token"]) ??
-    pickString(data, ["accessToken", "access_token", "token"]);
-
-  const refreshToken =
-    pickString(payload, ["refreshToken", "refresh_token"]) ??
-    pickString(data, ["refreshToken", "refresh_token"]);
-
-  return { accessToken, refreshToken };
+/** Stores a new access token from a login, refresh, or active-role payload. */
+export function storeSessionTokensFromPayload(payload: unknown): boolean {
+  const { accessToken, refreshToken } = extractTokensFromAuthPayload(payload);
+  if (!accessToken) return false;
+  const state = useUserStore.getState();
+  state.setAuthSession({
+    accessToken,
+    refreshToken: refreshToken ?? state.refreshToken,
+    user: state.user,
+  });
+  return true;
 }
 
 let refreshInFlight: Promise<boolean> | null = null;
 
+/** After logout, dashboard queries must not hit the network again. */
+let apiRequestsPaused = false;
+
+export function pauseApiRequests() {
+  apiRequestsPaused = true;
+}
+
+export function resumeApiRequests() {
+  apiRequestsPaused = false;
+}
+
+function isAllowedWhileApiPaused(path: string) {
+  const normalized = normalizeRequestPath(path);
+  return (
+    normalized === "/auth/login" ||
+    normalized === "/auth/logout" ||
+    normalized === "/auth/forgot-password" ||
+    normalized === "/auth/reset-password" ||
+    normalized.endsWith("/ndi/proof_request") ||
+    normalized.endsWith("/ndi/login_callback_response") ||
+    normalized.endsWith("/ndi/check_callback_response")
+  );
+}
+
+function assertApiRequestsAllowed(path: string) {
+  if (!apiRequestsPaused || isAllowedWhileApiPaused(path)) return;
+  throw new Error("Signed out");
+}
+
 /**
- * POST /auth/refresh (typically …/api/v1/auth/refresh via VITE_API_URL) with
- * `{ refresh_token }` in the JSON body per API contract; updates session on success.
+ * POST /auth/refresh with the refresh token saved at login.
  * Deduplicates concurrent refresh attempts.
  * Also called after a successful active-role change so the new token matches that role.
  */
@@ -90,19 +171,26 @@ export async function tryRefreshAccessToken(): Promise<boolean> {
 
   refreshInFlight = (async () => {
     try {
+      if (apiRequestsPaused) return false;
       const refreshToken = getRefreshToken();
       if (!refreshToken) return false;
 
       const url = resolveApiUrl("/auth/refresh");
+      const accessToken = getAuthToken() ?? useUserStore.getState().accessToken;
+      const headers: Record<string, string> = {
+        "Content-Type": "application/json",
+        Accept: "application/json",
+        "ngrok-skip-browser-warning": "true",
+      };
+      if (accessToken) {
+        headers.Authorization = `Bearer ${accessToken}`;
+      }
+
       useApiLoadingStore.getState().begin();
       try {
         const response = await fetch(url, {
           method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Accept: "application/json",
-            "ngrok-skip-browser-warning": "true",
-          },
+          headers,
           body: JSON.stringify({ refresh_token: refreshToken }),
         });
 
@@ -111,19 +199,7 @@ export async function tryRefreshAccessToken(): Promise<boolean> {
         const payload = isJson ? await response.json() : await response.text();
 
         if (!response.ok) return false;
-
-        const { accessToken, refreshToken: nextRefresh } =
-          extractTokensFromAuthPayload(payload);
-
-        if (!accessToken) return false;
-
-        const state = useUserStore.getState();
-        state.setAuthSession({
-          accessToken,
-          refreshToken: nextRefresh ?? state.refreshToken,
-          user: state.user,
-        });
-        return true;
+        return storeSessionTokensFromPayload(payload);
       } finally {
         useApiLoadingStore.getState().end();
       }
@@ -210,6 +286,7 @@ function shouldSkipGlobalApiLoading(path: string): boolean {
   // Sync status is polled every few seconds and must not flash the full-screen loader.
   if (/\/vehicles\/sync\/[^/]+\/?$/.test(pathname)) return true;
   if (/\/master\/sync\/agency-hierarchy\/[^/]+\/?$/.test(pathname)) return true;
+  if (/\/problem-reports\/[^/]+\/proof-attachments(\/[^/]+)?\/?$/.test(pathname)) return true;
   return GLOBAL_API_LOADING_SKIP_SUFFIXES.some(
     (suffix) => pathname === suffix || pathname.endsWith(suffix),
   );
@@ -224,6 +301,7 @@ async function fetchWithAuthHandling<T>(
   init: RequestInit | undefined,
   alreadyRetriedAfterRefresh: boolean,
 ): Promise<T> {
+  assertApiRequestsAllowed(path);
   const headers = new Headers(init?.headers);
   const token = getAuthToken();
   const isFormData =
@@ -293,6 +371,7 @@ async function fetchBlobWithAuthHandling(
   init: RequestInit | undefined,
   alreadyRetriedAfterRefresh: boolean,
 ): Promise<{ blob: Blob; contentType: string; contentDisposition: string }> {
+  assertApiRequestsAllowed(path);
   const headers = new Headers(init?.headers);
   const token = getAuthToken();
 

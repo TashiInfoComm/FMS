@@ -1148,6 +1148,104 @@ function guessInvoiceMimeType(fileName: string): string {
   return 'application/octet-stream'
 }
 
+function problemReportProofAttachmentsPath(workOrderId: string, reportId: string) {
+  return `/maintenance/work-orders/${encodeURIComponent(workOrderId.trim())}/problem-reports/${encodeURIComponent(reportId.trim())}/proof-attachments`
+}
+
+function extractProofAttachmentRecords(payload: unknown): ApiRecord[] {
+  const listed = extractMasterList(payload)
+  if (listed.length > 0) return listed
+  if (!payload || typeof payload !== 'object') return []
+
+  const root = payload as ApiRecord
+  const data =
+    root.data && typeof root.data === 'object' && !Array.isArray(root.data)
+      ? (root.data as ApiRecord)
+      : null
+  const candidates = [
+    root.proof_attachments,
+    root.proofAttachments,
+    root.attachments,
+    data?.proof_attachments,
+    data?.proofAttachments,
+    data?.attachments,
+  ]
+  for (const candidate of candidates) {
+    if (!Array.isArray(candidate)) continue
+    return candidate.filter(
+      (item): item is ApiRecord => Boolean(item) && typeof item === 'object',
+    )
+  }
+
+  const single = data ?? root
+  if (pickScalar(single, ['id', 'attachment_id', 'file_name', 'fileName'])) return [single]
+  return []
+}
+
+/** GET `/maintenance/work-orders/{work_order_id}/problem-reports/{report_id}/proof-attachments`. */
+export async function fetchProblemReportProofAttachments(
+  workOrderId: string,
+  reportId: string,
+): Promise<WorkOrderProofAttachment[]> {
+  const trimmedWorkOrderId = workOrderId.trim()
+  const trimmedReportId = reportId.trim()
+  if (!trimmedWorkOrderId) throw new Error('Work order id is required')
+  if (!trimmedReportId) throw new Error('Problem report id is required')
+
+  const payload = await apiGet<unknown>(
+    problemReportProofAttachmentsPath(trimmedWorkOrderId, trimmedReportId),
+  )
+  return extractProofAttachmentRecords(payload)
+    .map((record, index) => mapProofAttachment(record, index))
+    .filter((item): item is WorkOrderProofAttachment => item !== null)
+}
+
+/** Open one problem-report proof file from the proof-attachments API. */
+export async function openProblemReportProofAttachment(
+  workOrderId: string,
+  reportId: string,
+  attachment: Pick<WorkOrderProofAttachment, 'id' | 'fileName' | 'downloadUrl' | 'contentType'>,
+  targetWindow?: Window | null,
+): Promise<void> {
+  const directUrl = attachment.downloadUrl?.trim()
+  if (directUrl) {
+    navigateBrowserTab(targetWindow, directUrl)
+    return
+  }
+
+  const attachmentId = attachment.id.trim()
+  if (!attachmentId) throw new Error('Attachment id is required')
+
+  try {
+    const { blob, contentType } = await apiGetBlob(
+      `${problemReportProofAttachmentsPath(workOrderId, reportId)}/${encodeURIComponent(attachmentId)}`,
+    )
+
+    if (contentType.includes('application/json')) {
+      const payload = JSON.parse(await blob.text()) as unknown
+      const url = pickInvoiceUrlFromPayload(payload)
+      if (!url) throw new Error('Attachment URL not found')
+      navigateBrowserTab(targetWindow, url)
+      return
+    }
+
+    const declaredType = attachment.contentType?.trim()
+    const mimeType =
+      contentType && contentType !== 'application/octet-stream'
+        ? contentType
+        : declaredType && declaredType !== 'application/octet-stream'
+          ? declaredType
+          : guessInvoiceMimeType(attachment.fileName)
+    const fileBlob = mimeType === blob.type ? blob : blob.slice(0, blob.size, mimeType)
+    const objectUrl = URL.createObjectURL(fileBlob)
+    navigateBrowserTab(targetWindow, objectUrl)
+    window.setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000)
+  } catch (error) {
+    closeBrowserTab(targetWindow)
+    throw error
+  }
+}
+
 /** GET `/maintenance/work-orders/{id}/invoice` and open the invoice in a new browser tab. */
 export async function openWorkOrderInvoice(
   workOrderId: string,
