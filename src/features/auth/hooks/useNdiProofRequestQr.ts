@@ -9,7 +9,7 @@ import {
 export function useNdiProofRequestQr(intent: NdiProofIntent) {
   return useQuery({
     queryKey: ["auth", "ndi", "proof_request", intent],
-    queryFn: () => fetchNdiProofRequest(intent),
+    queryFn: () => fetchNdiProofRequest(),
     staleTime: 0,
     gcTime: 120_000,
     retry: 1,

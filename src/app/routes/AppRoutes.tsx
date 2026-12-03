@@ -6,7 +6,6 @@ import { ChangePasswordPage } from '@/features/auth/components/ChangePasswordPag
 import { LoginPage } from '@/features/auth/components/LoginPage'
 import { ResetPasswordPage } from '@/features/auth/components/ResetPasswordPage'
 import { NdiLoginPage } from '@/features/auth/components/NdiLoginPage'
-import { NdiRegistrationPage } from '@/features/auth/components/NdiRegistrationPage'
 import { SignupPage } from '@/features/auth/components/SignupPage'
 import { DashboardPage } from '@/features/dashboard/pages/DashboardPage'
 import { ProfilePage } from '@/features/profile/pages/ProfilePage'
@@ -110,7 +109,7 @@ export function AppRoutes() {
         <Route path="/login" element={<LoginPage />} />
         <Route path="/change-password" element={<ChangePasswordPage />} />
         <Route path="/reset-password" element={<ResetPasswordPage />} />
-        <Route path="/signup" element={<NdiRegistrationPage />} />
+        <Route path="/signup" element={<NdiLoginPage />} />
         <Route path="/signup/manual" element={<SignupPage />} />
 
         {/* Authenticated shell: sidebar + outlet (see MainLayout) */}

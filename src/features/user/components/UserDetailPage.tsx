@@ -25,6 +25,7 @@ import {
   buildPendingUserActionPayload,
   fetchUserById,
   mapUserDetailFields,
+  pickUserDetailOrganogramIds,
   rejectPendingUser,
 } from '@/features/user/lib/users-api'
 import { UserOrgScopeAssignDialog } from '@/features/user/components/UserOrgScopeAssignDialog'
@@ -36,7 +37,6 @@ import {
   scopeListToApiPayload,
   type UserOrgScopeListItem,
 } from '@/features/user/lib/user-org-scopes-api'
-import { fetchVehicleAgencyAssignmentMasterData } from '@/features/vehicles/lib/vehicle-agency-assignment-api'
 import { BackToListButton } from '@/shared/components/BackToListButton'
 import { PageHeader } from '@/shared/components/PageHeader'
 import { DetailFieldRowSkeleton } from '@/shared/components/detail-loading'
@@ -162,12 +162,15 @@ export function UserDetailPage() {
   const orgScopes = orgScopesQuery.data ?? []
   const showOrgScopesTable = orgScopes.length > 0
 
-  const orgScopeMasterQuery = useQuery({
-    queryKey: ['vehicles', 'agency-assignment', 'master'],
-    queryFn: fetchVehicleAgencyAssignmentMasterData,
-    enabled: Boolean(detail) && showOrgScopesTable,
-    staleTime: 60_000,
-  })
+  const profileAgency = useMemo(() => {
+    const record = userQuery.data?.record
+    if (!record || !detail) return null
+    const id = pickUserDetailOrganogramIds(record).agencyId.trim()
+    const name = detail.agency.trim()
+    const displayName = !name || name === '-' || name === '—' ? '' : name
+    if (!id && !displayName) return null
+    return { id, name: displayName }
+  }, [detail, userQuery.data?.record])
 
   const approveMutation = useMutation({
     mutationFn: async () => {
@@ -199,7 +202,7 @@ export function UserDetailPage() {
       return putUserOrgScopes(id, { scopes: scopeListToApiPayload(scopes) })
     },
     onSuccess: () => {
-      showSuccessToast('Organization added')
+      showSuccessToast('Organization scopes updated')
       queryClient.invalidateQueries({ queryKey: ['admin-user-detail', userId] })
       queryClient.invalidateQueries({ queryKey: ['admin-user-org-scopes', userId] })
     },
@@ -438,7 +441,7 @@ export function UserDetailPage() {
                 onClick={() => setOrgScopeDialogOpen(true)}
               >
                 <Plus className="mr-1 h-4 w-4" />
-                Add organization scopes
+                Update/Add Organization Scopes
               </Button>
             ) : null}
           </div>
@@ -479,7 +482,7 @@ export function UserDetailPage() {
                             {index + 1}
                           </td>
                           <td className="px-4 py-3">
-                            {resolveOrgScopeDisplayName(orgScopeMasterQuery.data, scope)}
+                            {resolveOrgScopeDisplayName(undefined, scope)}
                           </td>
                           <td className="px-4 py-3">
                             {formatUserOrgScopeTypeLabel(scope.scopeType)}
@@ -499,6 +502,7 @@ export function UserDetailPage() {
         open={orgScopeDialogOpen}
         onOpenChange={setOrgScopeDialogOpen}
         existingScopes={orgScopes}
+        profileAgency={profileAgency}
         onSubmit={async (scopes) => {
           await putOrgScopesMutation.mutateAsync(scopes)
         }}

@@ -874,6 +874,22 @@ export default function ParkingLogs() {
                             }
                         />
 
+                        <div className="space-y-2">
+                            <Label htmlFor="parking-log-remarks">Remarks</Label>
+                            <textarea
+                                id="parking-log-remarks"
+                                value={form.driverNotes}
+                                onChange={(event) =>
+                                    setForm((current) => ({
+                                        ...current,
+                                        driverNotes: event.target.value,
+                                    }))
+                                }
+                                placeholder="Enter remarks"
+                                className="min-h-[88px] w-full rounded-lg border border-[var(--fms-strokes)] bg-white px-3 py-2 text-sm text-[var(--fms-text-header)] outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+                            />
+                        </div>
+
                         <ReceiptUploadField
                             files={form.receiptFiles}
                             existingAttachments={form.existingAttachments}

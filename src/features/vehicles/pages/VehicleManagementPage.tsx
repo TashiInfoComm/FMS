@@ -737,13 +737,6 @@ function VehicleMobileCard({
           }
         />
         <LocateVehicleButton vehicle={vehicle} onLocate={onLocate} />
-        <EditRowActionButton
-          type="button"
-          disabled={!crud.canUpdate}
-          onClick={() =>
-            navigate(`/vehicle/list/${encodeURIComponent(vehicle.id)}/edit`)
-          }
-        />
         <DeleteRowActionButton
           type="button"
           disabled={!crud.canDelete || deleteBusy}

@@ -12,6 +12,7 @@ import {
   fetchDesignatedVehiclesPage,
 } from '@/features/designated-vehicle/lib/designated-vehicle-api'
 import type { DesignatedVehicleListRow } from '@/features/designated-vehicle/lib/designated-vehicle-types'
+import { DesignatedTypeListFilter } from '@/features/fuel/components/DesignatedTypeListFilter'
 import { FuelTableListToolbar } from '@/features/fuel/components/FuelTableListToolbar'
 import {
   ListPanelMessage,
@@ -34,6 +35,7 @@ function DesignatedVehicle() {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const [search, setSearch] = useState('')
+  const [designationType, setDesignationType] = useState('')
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(10)
   const [assignOpen, setAssignOpen] = useState(false)
@@ -42,8 +44,8 @@ function DesignatedVehicle() {
   const [deleteTarget, setDeleteTarget] = useState<DesignatedVehicleListRow | null>(null)
 
   const listQuery = useQuery({
-    queryKey: ['designated-vehicles', search, page, pageSize],
-    queryFn: () => fetchDesignatedVehiclesPage(search, page, pageSize),
+    queryKey: ['designated-vehicles', search, designationType, page, pageSize],
+    queryFn: () => fetchDesignatedVehiclesPage(search, page, pageSize, designationType),
     staleTime: 30_000,
   })
 
@@ -55,7 +57,7 @@ function DesignatedVehicle() {
 
   useEffect(() => {
     setPage(1)
-  }, [search, pageSize])
+  }, [search, designationType, pageSize])
 
   useEffect(() => {
     if (page > totalPages) setPage(totalPages)
@@ -142,6 +144,12 @@ function DesignatedVehicle() {
             onSearchChange={setSearch}
             searchPlaceholder="Search table..."
             searchAriaLabel="Search designated vehicles"
+            leading={
+              <DesignatedTypeListFilter
+                value={designationType}
+                onChange={setDesignationType}
+              />
+            }
           />
 
           <div className="hidden w-full min-w-0 overflow-x-auto rounded-lg border border-[var(--fms-strokes)] md:block">
@@ -181,7 +189,7 @@ function DesignatedVehicle() {
                       colSpan={TABLE_COLUMN_COUNT}
                       className="px-4 py-6 text-center text-[var(--fms-text-subheading)]"
                     >
-                      {search.trim()
+                      {search.trim() || designationType
                         ? 'No designated vehicles match your search.'
                         : 'No designated vehicles found.'}
                     </td>
@@ -224,7 +232,7 @@ function DesignatedVehicle() {
               <ListPanelMessage tone="error">Failed to load designated vehicles.</ListPanelMessage>
             ) : rows.length === 0 ? (
               <ListPanelMessage>
-                {search.trim()
+                {search.trim() || designationType
                   ? 'No designated vehicles match your search.'
                   : 'No designated vehicles found.'}
               </ListPanelMessage>

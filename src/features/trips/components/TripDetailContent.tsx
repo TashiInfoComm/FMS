@@ -359,7 +359,7 @@ export function TripDetailContent({ trip, mode, backPath }: TripDetailContentPro
   const showCallForPickupButton =
     mode === 'requisition' &&
     trip.pickupRequired === true &&
-    trip.status === 'DROPPED_OFF'
+    trip.status === 'DROPPED_OFF' || trip.status === 'ASSIGNED'
 
   const noteSheetMutation = useMutation({
     mutationFn: (targetWindow: Window | null) =>

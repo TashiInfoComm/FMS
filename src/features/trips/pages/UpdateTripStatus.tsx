@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Flag, MapPin, Play, Users } from 'lucide-react'
+import { CloudUpload, Flag, MapPin, Play, Users } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
 
@@ -34,13 +34,17 @@ import {
   fetchTripFeedback,
   filterTripFeedbackByPickup,
   filterTripFeedbackForCurrentUser,
+  openTripGeneratedMovementOrder,
+  openTripNoteSheet,
   startTrip,
+  type TripNoteSheetFile,
 } from '@/features/trips/lib/trips-api'
 import { apiClient } from '@/services/apiClient'
 import { useUserStore } from '@/services/user-store'
 import { BackToListButton } from '@/shared/components/BackToListButton'
 import { PageHeader } from '@/shared/components/PageHeader'
 import { useAccessControl } from '@/shared/hooks/useAccessControl'
+import { preOpenBrowserTab } from '@/shared/lib/open-in-new-tab'
 import { showErrorToast, showSuccessToast } from '@/shared/lib/toast'
 import { cn } from '@/lib/utils'
 
@@ -49,6 +53,39 @@ function resolveProfileUserId(user: unknown): string {
   const profile = user as Record<string, unknown>
   const rawId = profile.id ?? profile.user_id ?? profile.userId ?? profile.uuid
   return typeof rawId === 'string' ? rawId.trim() : ''
+}
+
+function TripDocumentButton({
+  file,
+  loading = false,
+  openingLabel,
+  onClick,
+}: {
+  file: TripNoteSheetFile
+  loading?: boolean
+  openingLabel: string
+  onClick: () => void
+}) {
+  return (
+    <button
+      type="button"
+      disabled={loading}
+      onClick={onClick}
+      className={cn(
+        'inline-flex items-center gap-2 rounded-full border border-[#bfdbfe] bg-[#eff6ff] px-3 py-2 text-sm text-[var(--fms-primary)]',
+        !loading && 'cursor-pointer transition-colors hover:bg-[#dbeafe]',
+        loading && 'cursor-wait opacity-70',
+      )}
+    >
+      <CloudUpload className="h-4 w-4 shrink-0" />
+      <span className="font-medium underline-offset-2 hover:underline">
+        {loading ? openingLabel : file.name}
+      </span>
+      {file.sizeLabel ? (
+        <span className="text-[var(--fms-text-subheading)]">{file.sizeLabel}</span>
+      ) : null}
+    </button>
+  )
 }
 
 function FieldReadOnly({
@@ -227,6 +264,32 @@ export default function UpdateTripStatus() {
     },
   })
 
+  const noteSheetMutation = useMutation({
+    mutationFn: (targetWindow: Window | null) =>
+      openTripNoteSheet(
+        tripId,
+        detailQuery.data?.noteSheetFile?.name || '',
+        targetWindow,
+      ),
+    onError: (error, targetWindow) => {
+      if (targetWindow && !targetWindow.closed) targetWindow.close()
+      showErrorToast(error, 'Could not open note sheet')
+    },
+  })
+
+  const generatedMovementOrderMutation = useMutation({
+    mutationFn: (targetWindow: Window | null) =>
+      openTripGeneratedMovementOrder(
+        tripId,
+        detailQuery.data?.generatedMovementOrderFile?.name || '',
+        targetWindow,
+      ),
+    onError: (error, targetWindow) => {
+      if (targetWindow && !targetWindow.closed) targetWindow.close()
+      showErrorToast(error, 'Could not open generated movement order')
+    },
+  })
+
   const dropOffMutation = useMutation({
     mutationFn: async () => {
       const trimmed = tripId.trim()
@@ -374,6 +437,34 @@ export default function UpdateTripStatus() {
               <FieldReadOnly label="End Odometer" value={String(trip.endOdometer)} />
             ) : null}
           </div>
+          {trip.noteSheetFile || trip.generatedMovementOrderFile ? (
+            <div className="flex flex-wrap gap-6">
+              {trip.noteSheetFile ? (
+                <div className="space-y-2">
+                  <Label>Approval Note sheet</Label>
+                  <TripDocumentButton
+                    file={trip.noteSheetFile}
+                    loading={noteSheetMutation.isPending}
+                    openingLabel="Opening note sheet…"
+                    onClick={() => noteSheetMutation.mutate(preOpenBrowserTab())}
+                  />
+                </div>
+              ) : null}
+              {trip.generatedMovementOrderFile ? (
+                <div className="space-y-2">
+                  <Label>Generated movement order</Label>
+                  <TripDocumentButton
+                    file={trip.generatedMovementOrderFile}
+                    loading={generatedMovementOrderMutation.isPending}
+                    openingLabel="Opening generated movement order…"
+                    onClick={() =>
+                      generatedMovementOrderMutation.mutate(preOpenBrowserTab())
+                    }
+                  />
+                </div>
+              ) : null}
+            </div>
+          ) : null}
           <Card className="rounded-xl border border-[var(--fms-strokes)] bg-white">
             <CardContent className="space-y-4 pt-5">
               <SectionHeader

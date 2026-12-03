@@ -509,15 +509,15 @@ function LoanRequisitionDetail() {
       showErrorToast('Select at least one vehicle to commit.')
       return
     }
-    const missingPrimaryDriver = selectedVehicles.find(
-      (vehicle) => vehicle.driverRequired && !vehicle.primaryDriverId.trim(),
-    )
-    if (missingPrimaryDriver) {
-      showErrorToast(
-        `Primary driver is required for ${missingPrimaryDriver.registrationNumber || missingPrimaryDriver.vehicleId}.`,
-      )
-      return
-    }
+    // const missingPrimaryDriver = selectedVehicles.find(
+    //   (vehicle) => vehicle.driverRequired && !vehicle.primaryDriverId.trim(),
+    // )
+    // if (missingPrimaryDriver) {
+    //   showErrorToast(
+    //     `Primary driver is required for ${missingPrimaryDriver.registrationNumber || missingPrimaryDriver.vehicleId}.`,
+    //   )
+    //   return
+    // }
 
     const requirementKeys = [...new Set(recommendedCommitVehicles.map((vehicle) => vehicle.requirementKey))]
     for (const requirementKey of requirementKeys) {

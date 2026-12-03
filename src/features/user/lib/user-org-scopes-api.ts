@@ -5,6 +5,7 @@
 import { apiGet, apiPut } from '@/services/apiClient'
 import { mergeNestedUserEnvelope, toText } from '@/features/user/lib/users-api'
 import type { ApiRecord } from '@/features/user/lib/roles-api'
+import { fetchMasterEntityNameById } from '@/shared/lib/organogram-master-lookup'
 import type {
   AgencyAssignmentTierSelection,
   VehicleAgencyAssignmentMasterData,
@@ -51,8 +52,16 @@ function mapScopeRecord(record: ApiRecord): UserOrgScopeListItem | null {
     record.attachments && typeof record.attachments === 'object' && !Array.isArray(record.attachments)
       ? (record.attachments as ApiRecord)
       : undefined
+  const nestedName = ['organization', 'agency', 'department', 'division', 'sub_division', 'entity']
+    .map((key) => {
+      const value = record[key]
+      if (!value || typeof value !== 'object' || Array.isArray(value)) return ''
+      return toText((value as ApiRecord).name).trim()
+    })
+    .find(Boolean)
   const name =
     toText(record.name ?? record.scope_name ?? record.scopeName ?? attachments?.name).trim() ||
+    nestedName ||
     undefined
 
   return { scopeType, scopeId, name }
@@ -97,7 +106,14 @@ export async function fetchUserOrgScopes(userId: string): Promise<UserOrgScopeLi
   const id = userId.trim()
   if (!id) throw new Error('User id is required')
   const payload = await apiGet<unknown>(`/admin/users/${encodeURIComponent(id)}/org-scopes`)
-  return parseOrgScopesApiPayload(payload)
+  const scopes = parseOrgScopesApiPayload(payload)
+  return Promise.all(
+    scopes.map(async (scope) => {
+      if (scope.name?.trim()) return scope
+      const name = await fetchMasterEntityNameById(scope.scopeType, scope.scopeId)
+      return name?.trim() ? { ...scope, name: name.trim() } : scope
+    }),
+  )
 }
 
 /** Reads `org_scopes` / `scopes` from a user detail record. */

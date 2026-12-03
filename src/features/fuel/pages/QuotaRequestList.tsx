@@ -192,7 +192,7 @@ export default function QuotaRequestList() {
 
   return (
     <section className="space-y-5">
-      <PageHeader title="Quota Requests" />
+      <PageHeader title="Fuel Request List" />
 
       <Card className="min-w-0 rounded-xl border border-[var(--fms-strokes)] bg-white p-2 sm:p-4">
         <CardContent className="min-w-0 space-y-4 p-0 align-end">

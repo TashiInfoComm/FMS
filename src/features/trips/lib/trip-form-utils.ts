@@ -116,7 +116,11 @@ export function isLongTrip(label: string, code?: string): boolean {
   return `${label} ${code ?? ''}`.toLowerCase().includes('long')
 }
 
-/** Rate Driver is only for a completed long trip that has been extended. */
+/**
+ * Rate Driver visibility.
+ * Local / Pick & Drop: status is Dropped Off or Completed.
+ * Other trip types: a null extension requires Completed; a present extension must be Extended and Completed.
+ */
 export function canShowRateDriverPage(trip: {
   tripType: string
   tripTypeCode?: string
@@ -125,8 +129,13 @@ export function canShowRateDriverPage(trip: {
   extensionStatus?: string
 }): boolean {
   const status = normalizeTripStatusCode(trip.tripStatusCode || trip.tripStatus)
+  if (isLocalOrPickDropTrip(trip.tripType, trip.tripTypeCode)) {
+    return status === 'COMPLETED' || status === 'DROPPED_OFF'
+  }
+  if (status !== 'COMPLETED') return false
   const extension = normalizeExtensionStatus(trip.extensionStatus ?? '')
-  return status === 'COMPLETED' && extension === 'EXTENDED' && isLongTrip(trip.tripType, trip.tripTypeCode)
+  if (!extension) return true
+  return extension === 'EXTENDED'
 }
 
 export function formatTripDisplayDate(value: string): string {

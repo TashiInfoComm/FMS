@@ -5,16 +5,17 @@ import {
   type FetchedPerson,
 } from "@/features/user/lib/users-api";
 import type { ApiRecord } from "@/features/user/lib/roles-api";
-import { apiPost, extractTokensFromAuthPayload } from "@/services/apiClient";
+import { apiClient, apiPost, extractTokensFromAuthPayload } from "@/services/apiClient";
 
 export type NdiProofIntent = "login" | "registration";
 
 const PROOF_REQUEST_PATH = "/ndi/proof_request";
-const CHECK_CALLBACK_PATH = "/ndi/check_callback_response";
-const CHECK_LOGIN_PATH = "/ndi/login_callback_response";
+const CALLBACK_RESULT_PATH = "/ndi/scan_result";
 
 export type NdiProofRequestResult = {
   qrValue: string;
+  /** `data.deepLinkURL` (or aliases). Opens the wallet on the same device. */
+  deepLinkUrl: string | null;
   /** From `data.thread_id` (or `threadId`) when present; falls back to session id fields if needed. */
   threadId: string | null;
 };
@@ -53,6 +54,40 @@ function extractStringFromRecord(record: Record<string, unknown>): string | null
   return null;
 }
 
+const DEEP_LINK_KEYS = [
+  "deepLinkURL",
+  "deep_link_url",
+  "deepLinkUrl",
+  "deeplinkURL",
+  "deeplinkUrl",
+  "deeplink_url",
+  "deep_link",
+  "deepLink",
+  "deeplink",
+] as const;
+
+function proofPayloadRecords(payload: unknown): Record<string, unknown>[] {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) return [];
+  const root = payload as Record<string, unknown>;
+  const records = [root];
+  const inner = root.data ?? root.result;
+  if (inner && typeof inner === "object" && !Array.isArray(inner)) {
+    records.push(inner as Record<string, unknown>);
+  }
+  return records;
+}
+
+/** Mobile wallet URI from the proof-request envelope (`bhutanndi://…` or an https app link). */
+export function extractDeepLinkFromProofResponse(payload: unknown): string | null {
+  for (const record of proofPayloadRecords(payload)) {
+    for (const key of DEEP_LINK_KEYS) {
+      const value = record[key];
+      if (typeof value === "string" && value.trim()) return value.trim();
+    }
+  }
+  return null;
+}
+
 /** Pulls the QR-encoded value from common API envelopes. */
 export function extractQrValueFromProofResponse(payload: unknown): string | null {
   if (typeof payload === "string" && payload.trim()) return payload.trim();
@@ -85,18 +120,17 @@ export function extractThreadIdFromProofResponse(payload: unknown): string | nul
 }
 
 /**
- * Notifies the backend to check the NDI callback for this proof session (`thread_id`
- * in the JSON body per API contract).
+ * Notifies the backend to read the NDI callback for this proof session.
+ * `POST /api/v1/ndi/callback_result` with `{ thread_id }`.
  */
 export async function postNdiCheckCallbackResponse(
   threadId: string,
-  intent: NdiProofIntent,
   init?: RequestInit,
 ): Promise<unknown> {
-  return apiPost<unknown, { thread_id: string, intent: NdiProofIntent }>(
-    intent === "login" ? CHECK_LOGIN_PATH : CHECK_CALLBACK_PATH,
-    { thread_id: threadId, intent: intent },
-    init, 
+  return apiPost<unknown, { thread_id: string }>(
+    CALLBACK_RESULT_PATH,
+    { thread_id: threadId },
+    init,
   );
 }
 
@@ -140,7 +174,7 @@ export function extractNdiCallbackAuth(raw: unknown, entity: ApiRecord | null): 
 }
 
 /**
- * Interprets POST `/admin/ndi/check_callback_response` JSON: complete when `data` (or `result`) contains
+ * Interprets POST `/ndi/callback_result` JSON: complete when `data` (or `result`) contains
  * CID and/or employee id; pending when proof is not ready yet; error when `success === false` or invalid.
  */
 export function parseNdiCheckCallbackResponse(raw: unknown): ParsedNdiCallback {
@@ -190,19 +224,14 @@ export type NdiManualSignupPrefillState = {
   ndiPrefill?: FetchedPerson
 }
 
-/**
- * Requests a fresh proof-request payload from the backend. Intent distinguishes
- * NDI login vs self-registration flows when the API supports it.
- */
-export async function fetchNdiProofRequest(
-  intent: NdiProofIntent,
-): Promise<NdiProofRequestResult> {
-  type Body = { intent: NdiProofIntent };
-  const raw = await apiPost<unknown, Body>(PROOF_REQUEST_PATH, { intent });
+/** Requests a fresh proof-request payload from the backend. */
+export async function fetchNdiProofRequest(): Promise<NdiProofRequestResult> {
+  const raw = await apiClient<unknown>(PROOF_REQUEST_PATH, { method: "POST" });
   const qrValue = extractQrValueFromProofResponse(raw);
   if (!qrValue) {
     throw new Error("NDI proof request response did not include a QR payload.");
   }
   const threadId = extractThreadIdFromProofResponse(raw);
-  return { qrValue, threadId };
+  const deepLinkUrl = extractDeepLinkFromProofResponse(raw);
+  return { qrValue, deepLinkUrl, threadId };
 }

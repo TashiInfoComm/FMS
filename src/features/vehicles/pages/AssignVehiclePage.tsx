@@ -134,7 +134,7 @@ export function AssignVehiclePage() {
           title="Assign Driver"
           subtitle="Manage driver records"
         />
-        {crud.canCreate && vehicleId.trim() ? (
+        {crud.canAssign && vehicleId.trim() ? (
           <Button asChild className="w-full sm:w-auto">
             <Link to={`/vehicle/list/${encodeURIComponent(vehicleId)}/assign-driver`}>
               <Plus className="mr-1 h-4 w-4" />

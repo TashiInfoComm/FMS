@@ -4,7 +4,7 @@
  * role options, and create-payload builders. Normalizes heterogeneous API shapes.
  */
 import { apiGet, apiPost } from '@/services/apiClient'
-import { mapRoleListRecord, rolesToArray, type ApiRecord } from '@/features/user/lib/roles-api'
+import { type ApiRecord } from '@/features/user/lib/roles-api'
 import {
   fetchMasterEntityNameById,
   isUuidLike,
@@ -1292,27 +1292,6 @@ export function mapUserDetailFields(r: ApiRecord, lookups?: OrganogramDisplayLoo
     division,
     subDivision,
   }
-}
-
-export type RealmRoleOption = { roleName: string; description: string }
-
-/** Loads realm roles from `GET /public/roles`, dedupes by name for create/edit checkboxes. */
-export async function fetchRealmRoleOptions(): Promise<RealmRoleOption[]> {
-  const payload = await apiGet<unknown>('/public/roles')
-  const seen = new Set<string>()
-  const options: RealmRoleOption[] = []
-  for (const row of rolesToArray(payload)) {
-    const mapped = mapRoleListRecord(row)
-    const roleName =
-      mapped.roleName === '-' ? toText((row as ApiRecord).name) || '-' : mapped.roleName
-    if (!roleName || roleName === '-' || seen.has(roleName)) continue
-    seen.add(roleName)
-    options.push({
-      roleName,
-      description: mapped.description === '-' ? '' : mapped.description,
-    })
-  }
-  return options
 }
 
 /**

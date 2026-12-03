@@ -44,10 +44,6 @@ import { SearchableAutocomplete } from "@/shared/components/SearchableAutocomple
 import { showErrorToast, showSuccessToast } from "@/shared/lib/toast";
 import { BackToListButton } from "@/shared/components/BackToListButton";
 import { PageHeader } from "@/shared/components/PageHeader";
-import {
-  EditRowActionButton,
-  rowActionsContainerClassName,
-} from "@/shared/components/TableRowActionButtons";
 import { useRouteCrudPermissions } from "@/shared/hooks/useRouteCrudPermissions";
 
 function asRecord(user: unknown): ApiRecord | null {
@@ -344,7 +340,7 @@ export function VehicleAgencyAssignmentDialog({
 }
 
 /**
- * Route: `/vehicle/list/:vehicleId/agency-assignments`. Lists assignments, edit row, or Assign to open the dialog.
+ * Route: `/vehicle/list/:vehicleId/agency-assignments`. Lists assignments, or Assign to open the dialog.
  */
 export function VehicleAgencyMapping() {
   const { vehicleId: vehicleIdParam } = useParams<{ vehicleId: string }>();
@@ -352,8 +348,6 @@ export function VehicleAgencyMapping() {
   const crud = useRouteCrudPermissions("/vehicle/list");
 
   const [dialogOpen, setDialogOpen] = useState(false);
-  const [editingRow, setEditingRow] =
-    useState<VehicleAgencyAssignmentListItem | null>(null);
 
   const { orgLabelByKey } = useAgencyAssignmentOrgOptions(
     Boolean(vehicleId) && crud.isResolved && crud.canRead,
@@ -373,23 +367,8 @@ export function VehicleAgencyMapping() {
     : null;
 
   const openCreate = () => {
-    setEditingRow(null);
     setDialogOpen(true);
   };
-
-  const openEdit = (row: VehicleAgencyAssignmentListItem) => {
-    setEditingRow(row);
-    setDialogOpen(true);
-  };
-
-  const dialogEditing =
-    editingRow !== null
-      ? {
-          id: editingRow.id,
-          entityType: editingRow.entityType,
-          entityId: editingRow.entityId,
-        }
-      : null;
 
   return (
     <section className="space-y-5">
@@ -397,7 +376,7 @@ export function VehicleAgencyMapping() {
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <PageHeader
           title="Agency assignments"
-          subtitle="View agency assignments for this vehicle, add a new one, or edit an existing row."
+          subtitle="View agency assignments for this vehicle, or add a new one."
         />
         {crud.canCreate ? (
           <Button
@@ -436,16 +415,13 @@ export function VehicleAgencyMapping() {
                   <th className="px-4 py-3 text-left font-semibold">
                     Original Agency
                   </th>
-                  <th className="px-4 py-3 text-center font-semibold">
-                    Actions
-                  </th>
                 </tr>
               </thead>
               <tbody>
                 {crud.isResolved && !crud.canRead ? (
                   <tr className="border-t border-[var(--fms-strokes)]">
                     <td
-                      colSpan={6}
+                      colSpan={5}
                       className="px-4 py-6 text-center text-[var(--fms-text-subheading)]"
                     >
                       You do not have permission to view this data.
@@ -454,7 +430,7 @@ export function VehicleAgencyMapping() {
                 ) : assignmentsQuery.isLoading ? (
                   <tr className="border-t border-[var(--fms-strokes)]">
                     <td
-                      colSpan={6}
+                      colSpan={5}
                       className="px-4 py-6 text-center text-[var(--fms-text-subheading)]"
                     >
                       Loading assignments…
@@ -463,7 +439,7 @@ export function VehicleAgencyMapping() {
                 ) : (assignmentsQuery.data ?? []).length === 0 ? (
                   <tr className="border-t border-[var(--fms-strokes)]">
                     <td
-                      colSpan={6}
+                      colSpan={5}
                       className="px-4 py-6 text-center text-[var(--fms-text-subheading)]"
                     >
                       No agency assignments yet. Use Assign to add one.
@@ -487,15 +463,6 @@ export function VehicleAgencyMapping() {
                       <td className="px-4 py-3">{yesNoBadge(row.active)}</td>
                       <td className="px-4 py-3">
                         {yesNoBadge(row.is_original_agency)}
-                      </td>
-                      <td className="px-4 py-3">
-                        <div className={rowActionsContainerClassName}>
-                          <EditRowActionButton
-                            type="button"
-                            disabled={!crud.canUpdate}
-                            onClick={() => openEdit(row)}
-                          />
-                        </div>
                       </td>
                     </tr>
                   ))
@@ -533,17 +500,6 @@ export function VehicleAgencyMapping() {
                       Original agency: {yesNoBadge(row.is_original_agency)}
                     </span>
                   </div>
-                  {crud.canUpdate ? (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      className="mt-2"
-                      onClick={() => openEdit(row)}
-                    >
-                      Edit
-                    </Button>
-                  ) : null}
                 </div>
               ))
             )}
@@ -553,12 +509,8 @@ export function VehicleAgencyMapping() {
 
       <VehicleAgencyAssignmentDialog
         open={dialogOpen}
-        onOpenChange={(open) => {
-          setDialogOpen(open);
-          if (!open) setEditingRow(null);
-        }}
+        onOpenChange={setDialogOpen}
         vehicleId={vehicleId || null}
-        editingAssignment={dialogEditing}
       />
     </section>
   );

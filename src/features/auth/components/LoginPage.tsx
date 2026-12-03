@@ -4,7 +4,7 @@ import { useMutation } from "@tanstack/react-query";
 import { Eye, EyeOff } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
-import { Link, useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import { z } from "zod";
 
 import logoImage from "@/assets/logo.png";
@@ -296,16 +296,6 @@ export function LoginPage() {
                   ? "Signing In..."
                   : "Sign In"}
               </Button>
-
-              <p className="text-center text-sm text-[var(--fms-text-subheading)]">
-                Don&apos;t have an account?{" "}
-                <Link
-                  to="/signup"
-                  className="font-medium text-[var(--fms-accent-purple)]"
-                >
-                  Register with NDI{" "}
-                </Link>
-              </p>
             </form>
           </CardContent>
         </Card>

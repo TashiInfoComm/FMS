@@ -11,9 +11,9 @@ export function NdiVideoGuideButton() {
     <button
       type="button"
       onClick={handleOpenVideoGuide}
-      className="group inline-flex h-9 cursor-pointer items-center rounded-full border-[3px] border-[var(--fms-ndi-text)] bg-transparent px-4 text-sm font-medium text-[var(--fms-ndi-text)] transition-colors hover:bg-[var(--fms-ndi-text)] hover:text-white"
+      className="group inline-flex h-10 cursor-pointer items-center rounded-full border-2 border-[#5AC994] bg-transparent px-4 text-base font-medium text-[#5AC994] transition-colors hover:bg-[#5AC994] hover:text-white"
     >
-      Watch video guide
+      Watch Video Guide
       <span
         aria-hidden
         className="ml-2 inline-flex h-4 w-4 [&>svg]:h-full [&>svg]:w-full"

@@ -151,8 +151,7 @@ function isAllowedWhileApiPaused(path: string) {
     normalized === "/auth/forgot-password" ||
     normalized === "/auth/reset-password" ||
     normalized.endsWith("/ndi/proof_request") ||
-    normalized.endsWith("/ndi/login_callback_response") ||
-    normalized.endsWith("/ndi/check_callback_response")
+    normalized.endsWith("/ndi/callback_result")
   );
 }
 
@@ -263,8 +262,7 @@ export function resolveApiUrl(path: string) {
 /** Paths that must not trigger the full-screen loader (long polls, etc.). */
 const GLOBAL_API_LOADING_SKIP_SUFFIXES = [
   "/ndi/proof_request",
-  "/ndi/login_callback_response",
-  "/ndi/check_callback_response",
+  "/ndi/callback_result",
   // Live GPS is a long-lived stream. A single vehicle's history is fetched in the map dialog.
   "/live-positions",
   "/gps-positions",

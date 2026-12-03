@@ -280,10 +280,17 @@ export type DesignatedVehiclesPageResult = {
   effectivePageSize: number
 }
 
-function designatedOfficialsListPath(search: string, page: number, pageSize: number): string {
+function designatedOfficialsListPath(
+  search: string,
+  page: number,
+  pageSize: number,
+  designationType = '',
+): string {
   let path = `/vehicles/designated-officials?page=${page}&page_size=${pageSize}`
   const q = search.trim()
   if (q) path += `&search=${encodeURIComponent(q)}`
+  const designation = designationType.trim()
+  if (designation) path += `&designation_type=${encodeURIComponent(designation)}`
   return path
 }
 
@@ -291,8 +298,11 @@ export async function fetchDesignatedVehiclesPage(
   search: string,
   page: number,
   pageSize: number,
+  designationType = '',
 ): Promise<DesignatedVehiclesPageResult> {
-  const payload = await apiGet<unknown>(designatedOfficialsListPath(search, page, pageSize))
+  const payload = await apiGet<unknown>(
+    designatedOfficialsListPath(search, page, pageSize, designationType),
+  )
   const records = extractListRecords(payload)
   const rows = records
     .map(mapDesignatedVehicleListRow)

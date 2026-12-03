@@ -227,6 +227,54 @@ async function fetchOrgNodePage(
   }
 }
 
+function unwrapMasterRecord(payload: unknown): ApiRecord | null {
+  if (!payload || typeof payload !== 'object') return null
+  const root = payload as ApiRecord
+  const data = root.data
+  if (data && typeof data === 'object' && !Array.isArray(data)) return data as ApiRecord
+  if (toId(root.id).trim() || readCode(root)) return root
+  return null
+}
+
+/** One agency from `GET /master/agencies/id/{id}`, including its master code. */
+export async function fetchAdminAgencyGroupNodeById(
+  agencyId: string,
+): Promise<AdminGroupNode | null> {
+  const id = agencyId.trim()
+  if (!id) return null
+  try {
+    const payload = await apiGet<unknown>(`/master/agencies/id/${encodeURIComponent(id)}`)
+    const record = unwrapMasterRecord(payload)
+    if (!record) return null
+    const row = mapAgencyRows([record])[0]
+    if (!row) return null
+    return toOrgNode(row.id || id, row.name, null, row.code)
+  } catch {
+    return null
+  }
+}
+
+/**
+ * The profile agency for organization-scope assignment.
+ * Uses the by-id record, then a name search when the id lookup has no code.
+ */
+export async function fetchProfileAgencyGroupNode(
+  agencyId: string,
+  agencyName = '',
+): Promise<AdminGroupNode | null> {
+  const id = agencyId.trim()
+  const name = agencyName.trim()
+  const byId = id ? await fetchAdminAgencyGroupNodeById(id) : null
+  if (byId?.code?.trim()) return byId
+  if (!name || name === '-' || name === '—') return byId
+  const page = await fetchAdminAgencyGroupNodesPage(1, 20, name)
+  const match =
+    page.rows.find((row) => id && row.id === id) ??
+    page.rows.find((row) => row.name.trim().toLowerCase() === name.toLowerCase()) ??
+    null
+  return match ?? byId
+}
+
 /** One page of agencies for a searchable dropdown. */
 export async function fetchAdminAgencyGroupNodesPage(
   page: number,

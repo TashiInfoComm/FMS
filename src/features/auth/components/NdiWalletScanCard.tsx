@@ -15,7 +15,7 @@ import {
   NDI_SUPPORT_EMAIL,
   NDI_SUPPORT_PHONE,
 } from '@/features/auth/lib/ndi-wallet-links'
-import type { NdiProofIntent } from '@/features/auth/lib/ndi-proof-request-api'
+import type { NdiProofIntent, NdiProofRequestResult } from '@/features/auth/lib/ndi-proof-request-api'
 
 type NdiWalletScanCardProps = {
   intent: NdiProofIntent
@@ -25,9 +25,18 @@ type NdiWalletScanCardProps = {
   footer: ReactNode
 }
 
-function walletDeepLink(qrValue: string | undefined) {
-  if (!qrValue) return undefined
-  return /^https?:\/\//i.test(qrValue) ? qrValue : undefined
+function isOpenableUri(value: string) {
+  return /^[a-z][a-z0-9+.-]*:/i.test(value.trim())
+}
+
+/** Prefer the API deeplink (`bhutanndi://` or https). Fall back to the proof URL when it can be opened. */
+function walletDeepLink(result: NdiProofRequestResult | undefined) {
+  if (!result) return undefined
+  const deepLink = result.deepLinkUrl?.trim() ?? ''
+  if (deepLink && isOpenableUri(deepLink)) return deepLink
+  const qrValue = result.qrValue.trim()
+  if (qrValue && isOpenableUri(qrValue) && !qrValue.startsWith('{')) return qrValue
+  return undefined
 }
 
 export function NdiWalletScanCard({
@@ -37,23 +46,23 @@ export function NdiWalletScanCard({
   footer,
 }: NdiWalletScanCardProps) {
   const { data } = useNdiProofRequestQr(intent)
-  const walletUrl = walletDeepLink(data?.qrValue)
+  const walletUrl = walletDeepLink(data)
 
   return (
-    <Card className="flex h-full min-h-0 w-full max-w-3xl flex-col gap-0 overflow-hidden rounded-xl border border-[var(--fms-strokes)] bg-white py-0 shadow-sm">
+    <Card className="flex h-full min-h-0 w-full max-w-[590px] flex-col gap-0 overflow-hidden rounded-xl border border-[var(--fms-strokes)] bg-[#F8F8F8] py-0 shadow-sm">
       <CardContent className="flex min-h-0 flex-1 flex-col items-center overflow-y-auto overscroll-y-contain px-6 py-[30px]">
-        <p className="text-center text-lg font-medium text-[var(--fms-text-header)] md:hidden">
+        <p className="text-center text-lg font-semibold text-[var(--fms-text-header)] md:hidden">
           {mobileHeading ?? heading}
         </p>
-        <p className="hidden text-center text-lg font-medium text-[var(--fms-text-header)] md:block">
+        <p className="hidden text-center text-lg font-semibold text-[var(--fms-text-header)] md:block">
           {heading}
         </p>
 
-        <div className="mt-[30px] flex w-full max-w-sm flex-col items-center gap-4 md:hidden">
+        <div className="mt-[30px] flex w-full justify-center md:hidden">
           {walletUrl ? (
             <a
               href={walletUrl}
-              className="inline-flex h-11 w-full items-center justify-center rounded-md bg-[var(--fms-ndi-text)] px-4 text-sm font-medium text-white"
+              className="inline-flex h-[50px] w-full max-w-[300px] items-center justify-center rounded-md bg-[#5AC994] px-4 text-base font-semibold text-white"
             >
               Open Bhutan NDI Wallet
             </a>
@@ -61,26 +70,21 @@ export function NdiWalletScanCard({
             <button
               type="button"
               disabled
-              className="inline-flex h-11 w-full cursor-wait items-center justify-center rounded-md bg-[var(--fms-ndi-text)] px-4 text-sm font-medium text-white"
+              className="inline-flex h-[50px] w-full max-w-[300px] cursor-wait items-center justify-center rounded-md bg-[#5AC994] px-4 text-base font-semibold text-white opacity-70"
             >
               Open Bhutan NDI Wallet
             </button>
           )}
-          <div className="flex w-full items-center gap-4 text-sm text-[var(--fms-ndi-instruction)]">
-            <div className="h-px flex-1 bg-[var(--fms-strokes)]" />
-            OR
-            <div className="h-px flex-1 bg-[var(--fms-strokes)]" />
-          </div>
         </div>
 
-        <div className="mt-4 md:mt-[30px]">
+        <div className="mt-[30px]">
           <NdiQrCodePanel intent={intent} />
         </div>
 
-        <ol className="mt-[30px] max-w-sm list-decimal space-y-2 pl-5 text-sm text-[var(--fms-ndi-instruction)]">
-          <li>Open Bhutan NDI Wallet on your phone</li>
+        <ol className="mt-[30px] max-w-sm list-decimal space-y-2 pl-5 text-base text-[#A1A0A0]">
+          <li>Open Bhutan NDI wallet</li>
           <li>
-            Tap the Scan button{' '}
+            Tap the scan button{' '}
             <img
               src={scanIcon}
               alt=""
@@ -94,7 +98,7 @@ export function NdiWalletScanCard({
           <NdiVideoGuideButton />
         </div>
 
-        <p className="mt-[30px] text-center text-sm text-[var(--fms-text-subheading)]">
+        <p className="mt-[30px] text-center text-base text-[#A1A0A0]">
           Don&apos;t have the Bhutan NDI Wallet?{' '}
           <a
             href={NDI_GOOGLE_PLAY_URL}
@@ -134,7 +138,7 @@ export function NdiWalletScanCard({
         </div>
 
         <div className="mt-[30px] space-y-2.5 text-center">
-          <p className="font-medium text-[var(--fms-ndi-text)]">Get Support</p>
+          <p className="text-base font-medium text-[#5AC994]">Get Support</p>
           <div className="flex flex-wrap items-center justify-center gap-6 text-sm text-[var(--fms-text-subheading)]">
             <a
               href={`mailto:${NDI_SUPPORT_EMAIL}`}

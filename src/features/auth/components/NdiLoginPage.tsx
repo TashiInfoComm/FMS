@@ -40,6 +40,13 @@ export function NdiLoginPage() {
                 >
                   <Link to="/login">Login without Bhutan NDI Wallet</Link>
                 </Button>
+                <Button
+                  variant="link"
+                  asChild
+                  className="w-full text-sm text-[var(--fms-neutral-text)]"
+                >
+                  <Link to="/signup/manual">Sign up without Bhutan NDI Wallet</Link>
+                </Button>
               </>
             }
           />

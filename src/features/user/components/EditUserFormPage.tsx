@@ -19,10 +19,10 @@ import {
   type OrgTierSelection,
 } from '@/features/user/lib/groups-api'
 import { directoryUserFormValuesToOrgIds } from '@/features/user/lib/directory-user-form-schema'
+import { fetchAllAdminRoleOptions } from '@/features/user/lib/roles-api'
 import {
   apiRecordToFetchedPerson,
   buildCreateUserPayload,
-  fetchRealmRoleOptions,
   fetchUserById,
   realmRoleNamesFromUserRecord,
   toText,
@@ -209,8 +209,8 @@ export function EditUserFormPage() {
   )
 
   const rolesQuery = useQuery({
-    queryKey: ['admin-roles-user-form'],
-    queryFn: fetchRealmRoleOptions,
+    queryKey: ['admin-roles', 'user-edit-form'],
+    queryFn: fetchAllAdminRoleOptions,
     staleTime: 60_000,
     enabled: crud.isResolved && crud.canRead,
   })

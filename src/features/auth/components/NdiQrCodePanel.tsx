@@ -104,7 +104,7 @@ export function NdiQrCodePanel({ intent }: Props) {
         }
 
         try {
-          const raw = await postNdiCheckCallbackResponse(tid, intent, {
+          const raw = await postNdiCheckCallbackResponse(tid, {
             signal: abortController.signal,
           });
           if (shouldStopPolling()) return;

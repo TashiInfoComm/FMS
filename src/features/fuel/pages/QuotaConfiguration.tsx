@@ -395,13 +395,13 @@ export default function QuotaConfiguration() {
 
   return (
     <section className="space-y-5">
-      <PageHeader title="Quota Configuration" />
+      <PageHeader title="Fuel Configuration" />
 
       <Card className="rounded-xl border border-[var(--fms-strokes)] bg-white p-2 sm:p-4">
         <CardContent className="space-y-4 p-0">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <h2 className="text-lg font-semibold text-[var(--fms-text-header)]">
-              Existing Quota Rules
+              Existing Fuel Rules
             </h2>
             <Button
               type="button"
@@ -554,7 +554,7 @@ export default function QuotaConfiguration() {
         <DialogContent className="max-w-2xl sm:max-w-2xl">
           <DialogHeader>
             <DialogTitle className="text-lg font-semibold text-[var(--fms-text-header)]">
-              Add/Update Quota Configuration
+              Add/Update Fuel Configuration
             </DialogTitle>
           </DialogHeader>
 
@@ -620,7 +620,7 @@ export default function QuotaConfiguration() {
 
               <NuAmountField
                 id="maximum-quota"
-                label="Maximum Quota Amount"
+                label="Maximum Fuel Amount"
                 value={form.maximumQuota}
                 placeholder="Enter Amount"
                 onChange={(value) =>
