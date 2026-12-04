@@ -623,8 +623,9 @@ export function emptyOrgLocks(): OrgTierLocks {
 }
 
 /**
- * Maps directory organogram / EMS fields into our four-tier selection using `/public/groups` nodes.
- * Locks a tier when that tier had CID hints and we resolved a matching node (by id, else name among the right parent scope).
+ * Maps directory organogram fields into the four tiers:
+ * OrganogramLevel1 → agency, Level2 → department, Level3 → division, Level4 → sub division.
+ * `SubGroup` is not used. A tier locks when its level matched a group node, or when the level name is shown as-is.
  */
 export function resolveOrgSelectionFromHints(
   hints: DirectoryOrganogramHints | undefined,
@@ -683,21 +684,15 @@ export function resolveOrgSelectionFromHints(
   const subWider = subParent ? descendantGroupsOf(subParent, nodes) : undefined
 
   const level4Id = hints.level4Id?.trim() && hints.level4Id.trim() !== '0' ? hints.level4Id : undefined
-  const s1 = resolveTierWithGlobalIdFallback(level4Id, hints.level4Name, subPool, nodes, byId, subWider)
-  let subResolved = s1
-  if (!subResolved.node && (hints.subGroupId?.trim() || hints.subGroupName?.trim())) {
-    subResolved = resolveTierWithGlobalIdFallback(
-      hints.subGroupId,
-      hints.subGroupName,
-      subPool,
-      nodes,
-      byId,
-      subWider,
-    )
-  }
-
-  const subNameHint = hints.level4Name?.trim() || hints.subGroupName?.trim()
-  locks.subDivision = assignResolvedTier(subResolved, subNameHint, (id, name) => {
+  const subResolved = resolveTierWithGlobalIdFallback(
+    level4Id,
+    hints.level4Name,
+    subPool,
+    nodes,
+    byId,
+    subWider,
+  )
+  locks.subDivision = assignResolvedTier(subResolved, hints.level4Name, (id, name) => {
     sel.subDivisionId = id
     sel.subDivisionName = name
   })
@@ -727,9 +722,13 @@ export type AdminOrgTierPools = {
 function orgTierSelectionEqual(a: OrgTierSelection, b: OrgTierSelection): boolean {
   return (
     a.agencyId === b.agencyId &&
+    a.agencyName === b.agencyName &&
     a.departmentId === b.departmentId &&
+    a.departmentName === b.departmentName &&
     a.divisionId === b.divisionId &&
-    a.subDivisionId === b.subDivisionId
+    a.divisionName === b.divisionName &&
+    a.subDivisionId === b.subDivisionId &&
+    a.subDivisionName === b.subDivisionName
   )
 }
 
@@ -781,29 +780,34 @@ export function applyCidHintsToAdminOrgSelection(
     locks.department = Boolean(d.node || (hints.level2Name?.trim() && sel.departmentName))
   }
 
-  if (sel.departmentId && pools.divisions?.length) {
-    const v = resolveOrgTierFromPool(hints.level3Id, hints.level3Name, pools.divisions)
-    if (v.node && (!current.divisionId || current.divisionId === v.node.id)) {
-      if (sel.divisionId !== v.node.id) {
-        sel.divisionId = v.node.id
-        sel.divisionName = v.node.name
-        sel.subDivisionId = ''
-        sel.subDivisionName = ''
+  const level3Label = hints.level3Name?.trim() || ''
+  if (sel.departmentId || sel.departmentName) {
+    if (pools.divisions?.length) {
+      const v = resolveOrgTierFromPool(hints.level3Id, level3Label || undefined, pools.divisions)
+      if (v.node && (!current.divisionId || current.divisionId === v.node.id)) {
+        if (sel.divisionId !== v.node.id || sel.divisionName !== v.node.name) {
+          const idChanged = sel.divisionId !== v.node.id
+          sel.divisionId = v.node.id
+          sel.divisionName = v.node.name
+          if (idChanged) {
+            sel.subDivisionId = ''
+            sel.subDivisionName = ''
+          }
+        }
+      } else if (!v.node && level3Label && !sel.divisionId) {
+        sel.divisionName = level3Label
       }
-    } else if (!v.node && hints.level3Name?.trim() && !sel.divisionId) {
-      sel.divisionName = hints.level3Name.trim()
+    } else if (level3Label && !sel.divisionId) {
+      sel.divisionName = level3Label
     }
-    locks.division = Boolean(v.node || (hints.level3Name?.trim() && sel.divisionName))
+    locks.division = Boolean(sel.divisionId || (level3Label && sel.divisionName))
   }
 
   if ((sel.divisionId || sel.divisionName) && pools.subDivisions?.length) {
     const level4Id =
       hints.level4Id?.trim() && hints.level4Id.trim() !== '0' ? hints.level4Id : undefined
-    let sub = resolveOrgTierFromPool(level4Id, hints.level4Name, pools.subDivisions)
-    const subNameHint = hints.level4Name?.trim() || hints.subGroupName?.trim() || ''
-    if (!sub.node && (hints.subGroupId?.trim() || hints.subGroupName?.trim())) {
-      sub = resolveOrgTierFromPool(hints.subGroupId, hints.subGroupName, pools.subDivisions)
-    }
+    const sub = resolveOrgTierFromPool(level4Id, hints.level4Name, pools.subDivisions)
+    const subNameHint = hints.level4Name?.trim() || ''
     if (sub.node && (!current.subDivisionId || current.subDivisionId === sub.node.id)) {
       sel.subDivisionId = sub.node.id
       sel.subDivisionName = sub.node.name

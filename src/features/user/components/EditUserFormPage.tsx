@@ -1,6 +1,7 @@
 /**
  * Route: `/users/:userId/edit`. Hydrates from `GET /admin/users/:id`; saves with `PUT /admin/users/:id` via `buildCreateUserPayload`.
- * View allowed with `canRead`, submit with `canUpdate`. Contact, email, roles, and organogram tiers are editable.
+ * View allowed with `canRead`, submit with `canUpdate`. Contact, email, and roles are editable.
+ * Organogram tiers are editable only for a super admin.
  */
 import { CircleCheck } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -36,7 +37,9 @@ import {
 } from '@/features/vehicles/lib/vehicle-agency-assignment-api'
 import { BackToListButton } from '@/shared/components/BackToListButton'
 import { PageHeader } from '@/shared/components/PageHeader'
+import { useAccessControl } from '@/shared/hooks/useAccessControl'
 import { useRouteCrudPermissions } from '@/shared/hooks/useRouteCrudPermissions'
+import { roleMatches } from '@/shared/lib/designated-mto-access'
 import { formatRealmRoleDisplayName } from '@/shared/lib/format-realm-role-display'
 import { showErrorToast, showSuccessToast } from '@/shared/lib/toast'
 import { apiPut } from '@/services/apiClient'
@@ -78,12 +81,15 @@ function orgSelectionFromProfile(profile: FetchedPerson): OrgTierSelection {
   }
 }
 
-/** Same create-style layout, seeded from the saved account. Organogram tiers, contact, email, and roles can be changed. */
+/** Same create-style layout, seeded from the saved account. Contact, email, and roles can be changed. */
 export function EditUserFormPage() {
   const { userId } = useParams<{ userId: string }>()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const crud = useRouteCrudPermissions('/users')
+  const { role, apiRoleName } = useAccessControl()
+  const canEditOrganization =
+    roleMatches(role, 'fms-super-admin') || roleMatches(apiRoleName, 'fms-super-admin')
 
   const [profile, setProfile] = useState<FetchedPerson | null>(null)
   const [username, setUsername] = useState('')
@@ -136,7 +142,7 @@ export function EditUserFormPage() {
     })
   }
 
-  const canLoadOrg = crud.isResolved && crud.canRead
+  const canLoadOrg = crud.isResolved && crud.canRead && canEditOrganization
   const agencyQuery = useQuery({
     queryKey: ['admin-master-org', 'agencies'],
     queryFn: fetchAdminAgencyGroupNodes,
@@ -230,7 +236,7 @@ export function EditUserFormPage() {
         profile,
         u,
         roles,
-        directoryUserFormValuesToOrgIds(orgSelection),
+        directoryUserFormValuesToOrgIds(canEditOrganization ? orgSelection : serverOrgSelection),
       )
       return apiPut<unknown, typeof body>(`/admin/users/${encodeURIComponent(userId)}`, body)
     },
@@ -281,7 +287,7 @@ export function EditUserFormPage() {
   }
 
   const setAgency = (id: string, name: string) => {
-    if (formLocked) return
+    if (formLocked || !canEditOrganization) return
     setOrgSelection((prev) => ({
       ...prev,
       agencyId: id,
@@ -296,7 +302,7 @@ export function EditUserFormPage() {
   }
 
   const setDepartment = (id: string, name: string) => {
-    if (formLocked) return
+    if (formLocked || !canEditOrganization) return
     setOrgSelection((prev) => ({
       ...prev,
       departmentId: id,
@@ -309,7 +315,7 @@ export function EditUserFormPage() {
   }
 
   const setDivision = (id: string, name: string) => {
-    if (formLocked) return
+    if (formLocked || !canEditOrganization) return
     setOrgSelection((prev) => ({
       ...prev,
       divisionId: id,
@@ -320,7 +326,7 @@ export function EditUserFormPage() {
   }
 
   const setSubDivision = (id: string, name: string) => {
-    if (formLocked) return
+    if (formLocked || !canEditOrganization) return
     setOrgSelection((prev) => ({
       ...prev,
       subDivisionId: id,
@@ -337,7 +343,11 @@ export function EditUserFormPage() {
       <BackToListButton to="/users" />
       <PageHeader
         title="Edit user"
-        subtitle="Update contact, email, organogram, and realm roles. Other fields come from the saved account."
+        subtitle={
+          canEditOrganization
+            ? 'Update contact, email, organogram, and realm roles. Other fields come from the saved account.'
+            : 'Update contact, email, and realm roles. Organization details can only be changed by a super admin.'
+        }
       />
 
       {userRecordQuery.isLoading ? (
@@ -381,8 +391,8 @@ export function EditUserFormPage() {
                     options={agencyOptions}
                     selectedId={orgSelection.agencyId}
                     selectedName={orgSelection.agencyName}
-                    locked={false}
-                    disabled={formLocked || agencyQuery.isLoading || agencyQuery.isError}
+                    locked={!canEditOrganization}
+                    disabled={formLocked || !canEditOrganization || agencyQuery.isLoading || agencyQuery.isError}
                     placeholder="Search agency…"
                     clearable
                     onSelect={setAgency}
@@ -392,9 +402,10 @@ export function EditUserFormPage() {
                     options={departmentOptions}
                     selectedId={orgSelection.departmentId}
                     selectedName={orgSelection.departmentName}
-                    locked={false}
+                    locked={!canEditOrganization}
                     disabled={
                       formLocked ||
+                      !canEditOrganization ||
                       departmentQuery.isLoading ||
                       departmentQuery.isError ||
                       !orgSelection.agencyId
@@ -408,9 +419,10 @@ export function EditUserFormPage() {
                     options={divisionOptions}
                     selectedId={orgSelection.divisionId}
                     selectedName={orgSelection.divisionName}
-                    locked={false}
+                    locked={!canEditOrganization}
                     disabled={
                       formLocked ||
+                      !canEditOrganization ||
                       divisionQuery.isLoading ||
                       divisionQuery.isError ||
                       !orgSelection.departmentId
@@ -424,9 +436,10 @@ export function EditUserFormPage() {
                     options={subDivisionOptions}
                     selectedId={orgSelection.subDivisionId}
                     selectedName={orgSelection.subDivisionName}
-                    locked={false}
+                    locked={!canEditOrganization}
                     disabled={
                       formLocked ||
+                      !canEditOrganization ||
                       subDivisionQuery.isLoading ||
                       subDivisionQuery.isError ||
                       !orgSelection.divisionId

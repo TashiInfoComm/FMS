@@ -78,8 +78,9 @@ export type FetchedPerson = {
   /** UUIDs from a saved user row, for `PUT /admin/users/:id` when the edit form has no tier pickers. */
   persistedOrgIds?: CreateUserOrgIds
   /**
-   * When the employee directory returns organogram / EMS fields (`OrganogramLevel1`…`Level4_ID`, `SubGroup`, etc.),
-   * they are captured here so the UI can match against `GET /public/groups`.
+   * When the employee directory returns organogram fields (`OrganogramLevel1`…`OrganogramLevel4`),
+   * they are captured here so the UI can match agency, department, division, and sub division
+   * against `GET /public/groups`. `SubGroup` is not an organogram tier.
    */
   organogramHints?: DirectoryOrganogramHints
   /**
@@ -374,6 +375,22 @@ export function realmRoleNamesFromUserRecord(r: ApiRecord): string[] {
 /** Builds `FetchedPerson` from any directory/user record, using `lookupId` as the stable key when employee/cid are ambiguous. */
 function mapRecordToPerson(r: ApiRecord, lookupId: string): FetchedPerson {
   const organogramHints = pickOrganogramHints(r)
+  const hasOrganogramLevels = Boolean(
+    organogramHints &&
+      (organogramHints.level1Id ||
+        organogramHints.level2Id ||
+        organogramHints.level3Id ||
+        organogramHints.level4Id ||
+        organogramHints.level1Name ||
+        organogramHints.level2Name ||
+        organogramHints.level3Name ||
+        organogramHints.level4Name),
+  )
+  const organogramTier = (levelName: string | undefined, fallback: string) => {
+    if (levelName?.trim()) return levelName.trim()
+    if (hasOrganogramLevels) return '-'
+    return fallback
+  }
   const firstNameRaw = toText(r.first_name) || toText(r.firstName)
   const middleNameRaw =
     toText(r.middle_name) ||
@@ -408,26 +425,32 @@ function mapRecordToPerson(r: ApiRecord, lookupId: string): FetchedPerson {
     firstName,
     middleName,
     lastName,
-    agency:
+    agency: organogramTier(
+      organogramHints?.level1Name,
       toText(r.agency) ||
-      toText(r.agency_name) ||
-      toText(r.organization) ||
-      toText(r.ministry) ||
-      '-',
-    department: toText(r.department) || toText(r.dept) || '-',
-    division:
-      toText(r.division) ||
-      toText(r.division_name) ||
-      toText(r.divisionName) ||
-      '-',
-    subDivision:
+        toText(r.agency_name) ||
+        toText(r.organization) ||
+        toText(r.ministry) ||
+        '-',
+    ),
+    department: organogramTier(
+      organogramHints?.level2Name,
+      toText(r.department) || toText(r.dept) || '-',
+    ),
+    division: organogramTier(
+      organogramHints?.level3Name,
+      toText(r.division) || toText(r.division_name) || toText(r.divisionName) || '-',
+    ),
+    subDivision: organogramTier(
+      organogramHints?.level4Name,
       toText(r.sub_division) ||
-      toText(r.subDivision) ||
-      toText(r.subdivision) ||
-      toText(r.sub_division_name) ||
-      toText(r.section) ||
-      toText(r.Section) ||
-      '-',
+        toText(r.subDivision) ||
+        toText(r.subdivision) ||
+        toText(r.sub_division_name) ||
+        toText(r.section) ||
+        toText(r.Section) ||
+        '-',
+    ),
     designation,
     designationFromDirectory: isDirectoryProvided(designation),
     contact:
