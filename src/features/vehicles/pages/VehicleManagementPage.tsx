@@ -5,6 +5,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { Button } from "@/components/ui/button";
+import { Switch } from "@/components/ui/switch";
 import {
   Tooltip,
   TooltipContent,
@@ -25,6 +26,7 @@ import {
   type ReportOrgFilterValues,
 } from "@/features/reports/lib/report-common-filters";
 import { VehiclePositionDialog } from "@/features/vehicles/components/gps/VehiclePositionDialog";
+import { VehicleAgencyAssignmentDialog } from "@/features/vehicles/pages/VehicleAgencyMapping";
 import {
   canViewFleetGpsMap,
   hasGpsDevice,
@@ -67,6 +69,12 @@ export function VehicleManagementPage() {
   const crud = useRouteCrudPermissions("/vehicle/list");
   const { role, apiRoleName } = useAccessControl();
   const isSuperAdmin = role === "fms-super-admin";
+  const isSuperAdminRole =
+    roleMatches(role, "fms-super-admin") ||
+    roleMatches(apiRoleName, "fms-super-admin");
+  const isMto =
+    roleMatches(role, "fms-mto") || roleMatches(apiRoleName, "fms-mto");
+  const canSyncVehicles = isSuperAdmin || isMto;
   const canFilterVehiclesByOrg =
     roleMatches(role, "fms-super-admin") ||
     roleMatches(apiRoleName, "fms-super-admin") ||
@@ -75,8 +83,9 @@ export function VehicleManagementPage() {
   const [org, setOrg] = useState<ReportOrgFilterValues>({
     ...EMPTY_REPORT_ORG_FILTER,
   });
+  const [agencyMapped, setAgencyMapped] = useState(true);
+  const [mappingVehicleId, setMappingVehicleId] = useState<string | null>(null);
   const queryClient = useQueryClient();
-  const navigate = useNavigate();
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
@@ -108,18 +117,24 @@ export function VehicleManagementPage() {
       canFilterVehiclesByOrg ? org.departmentId : "",
       canFilterVehiclesByOrg ? org.divisionId : "",
       canFilterVehiclesByOrg ? org.subDivisionId : "",
+      isSuperAdminRole ? agencyMapped : "",
     ],
     queryFn: () =>
       fetchVehiclesPage(
         search,
         page,
         pageSize,
-        canFilterVehiclesByOrg
+        canFilterVehiclesByOrg || isSuperAdminRole
           ? {
-              agencyId: org.agencyId,
-              departmentId: org.departmentId,
-              divisionId: org.divisionId,
-              subDivisionId: org.subDivisionId,
+              ...(canFilterVehiclesByOrg
+                ? {
+                    agencyId: org.agencyId,
+                    departmentId: org.departmentId,
+                    divisionId: org.divisionId,
+                    subDivisionId: org.subDivisionId,
+                  }
+                : {}),
+              ...(isSuperAdminRole ? { agencyMapped } : {}),
             }
           : undefined,
       ),
@@ -190,7 +205,7 @@ export function VehicleManagementPage() {
   const syncStatusQuery = useQuery({
     queryKey: ["vehicles", "sync", syncJobId],
     queryFn: () => fetchVehicleSyncStatus(syncJobId ?? ""),
-    enabled: isSuperAdmin && Boolean(syncJobId),
+    enabled: canSyncVehicles && Boolean(syncJobId),
     retry: 1,
     refetchIntervalInBackground: true,
     refetchInterval: (query) => {
@@ -318,7 +333,7 @@ export function VehicleManagementPage() {
               </Link>
             </Button>
           ) : null}
-          {isSuperAdmin ? (
+          {canSyncVehicles ? (
             <>
               {syncStatusLabel ? (
                 <span
@@ -348,7 +363,8 @@ export function VehicleManagementPage() {
                 {syncInProgress ? "Syncing…" : "Sync Vehicle"}
               </Button>
             </>
-          ) : crud.canCreate ? (
+          ) : null}
+          {!isSuperAdmin && crud.canCreate ? (
             <Button asChild className="w-full sm:w-auto">
               <Link to="/vehicle/add">
                 <Plus className="mr-1 h-4 w-4" />
@@ -370,7 +386,27 @@ export function VehicleManagementPage() {
               }}
             />
           ) : null}
-          <div className="flex justify-end">
+          <div
+            className={cn(
+              "flex flex-col gap-3 sm:flex-row sm:items-center",
+              isSuperAdminRole ? "sm:justify-between" : "sm:justify-end",
+            )}
+          >
+            {isSuperAdminRole ? (
+              <div className="flex items-center gap-2">
+                <Switch
+                  id="vehicle-agency-mapped"
+                  checked={agencyMapped}
+                  onCheckedChange={(checked) => {
+                    setAgencyMapped(checked);
+                    setPage(1);
+                  }}
+                />
+                <Label htmlFor="vehicle-agency-mapped" className="text-sm font-medium">
+                  {agencyMapped ? "Agency mapped" : "No agency mapped"}
+                </Label>
+              </div>
+            ) : null}
             <div className="relative w-full max-w-sm">
               <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-[var(--fms-text-subheading)]" />
               <Input
@@ -405,6 +441,7 @@ export function VehicleManagementPage() {
                     Movement Status
                   </th>
                   <th className="px-4 py-3 text-left font-semibold">Color</th>
+                  <th className="px-4 py-3 text-left font-semibold">Agency</th>
                   <th className="px-4 py-3 text-center font-semibold">
                     Actions
                   </th>
@@ -414,7 +451,7 @@ export function VehicleManagementPage() {
                 {crud.isResolved && !crud.canRead ? (
                   <tr className="border-t border-[var(--fms-strokes)]">
                     <td
-                      colSpan={7}
+                      colSpan={8}
                       className="px-4 py-6 text-center text-[var(--fms-text-subheading)]"
                     >
                       You do not have permission to view this data.
@@ -423,7 +460,7 @@ export function VehicleManagementPage() {
                 ) : listLoading ? (
                   <tr className="border-t border-[var(--fms-strokes)]">
                     <td
-                      colSpan={7}
+                      colSpan={8}
                       className="px-4 py-6 text-center text-[var(--fms-text-subheading)]"
                     >
                       Loading vehicles…
@@ -432,7 +469,7 @@ export function VehicleManagementPage() {
                 ) : vehicles.length === 0 ? (
                   <tr className="border-t border-[var(--fms-strokes)]">
                     <td
-                      colSpan={7}
+                      colSpan={8}
                       className="px-4 py-6 text-center text-[var(--fms-text-subheading)]"
                     >
                       No vehicles found.
@@ -445,17 +482,9 @@ export function VehicleManagementPage() {
                       serialNo={serialBase + index + 1}
                       vehicle={vehicle}
                       crud={crud}
+                      showAgencyMapping={isSuperAdminRole && !agencyMapped}
+                      onMapAgency={setMappingVehicleId}
                       onAskDelete={askDelete}
-                      onAssignAgency={(id) => {
-                        navigate(
-                          `/vehicle/list/${encodeURIComponent(id)}/agency-assignments`,
-                        );
-                      }}
-                      onAssignDriver={(id) => {
-                        navigate(
-                          `/vehicle/list/${encodeURIComponent(id)}/drivers`,
-                        );
-                      }}
                       onAssignQuota={openAssignQuota}
                       onLocate={setTrackedVehicle}
                       deleteBusy={deleteMutation.isPending}
@@ -485,12 +514,9 @@ export function VehicleManagementPage() {
                   serialNo={serialBase + index + 1}
                   vehicle={vehicle}
                   crud={crud}
+                  showAgencyMapping={isSuperAdminRole && !agencyMapped}
+                  onMapAgency={setMappingVehicleId}
                   onAskDelete={askDelete}
-                  onAssignAgency={(id) => {
-                    navigate(
-                      `/vehicle/list/${encodeURIComponent(id)}/agency-assignments`,
-                    );
-                  }}
                   onAssignQuota={openAssignQuota}
                   onLocate={setTrackedVehicle}
                   deleteBusy={deleteMutation.isPending}
@@ -585,6 +611,14 @@ export function VehicleManagementPage() {
         vehicle={trackedVehicle}
         onClose={() => setTrackedVehicle(null)}
       />
+
+      <VehicleAgencyAssignmentDialog
+        open={Boolean(mappingVehicleId)}
+        onOpenChange={(open) => {
+          if (!open) setMappingVehicleId(null);
+        }}
+        vehicleId={mappingVehicleId}
+      />
     </section>
   );
 }
@@ -653,10 +687,6 @@ function vehicleSyncStatusBadgeClass(status: string | null) {
   return "bg-[var(--fms-warning-fill)] text-[#9f7b00]";
 }
 
-function isSecretariatVehicle(designationType: string) {
-  return designationType.trim().toUpperCase() === "SECRETARIAT";
-}
-
 function vehicleStatusBadgeClass(status: string) {
   return status.toLowerCase() === "active"
     ? "rounded-full bg-[#d7f8e8] px-2 py-1 text-xs text-[#0f8e5c]"
@@ -667,8 +697,9 @@ function VehicleMobileCard({
   serialNo,
   vehicle,
   crud,
+  showAgencyMapping,
+  onMapAgency,
   onAskDelete,
-  onAssignAgency,
   onAssignQuota,
   onLocate,
   deleteBusy,
@@ -677,15 +708,17 @@ function VehicleMobileCard({
   serialNo: number;
   vehicle: VehicleListRow;
   crud: ReturnType<typeof useRouteCrudPermissions>;
+  showAgencyMapping: boolean;
+  onMapAgency: (vehicleId: string) => void;
   onAskDelete: (id: string) => void;
-  onAssignAgency: (id: string) => void;
   onAssignQuota: (vehicle: VehicleListRow) => void;
   onLocate: (vehicle: VehicleListRow) => void;
   deleteBusy: boolean;
   assignQuotaBusy: boolean;
 }) {
   const navigate = useNavigate();
-  const needsQuotaInitial = vehicle.quota_initialized === false;
+  const needsQuotaInitial =
+    vehicle.quota_initialized === false && vehicle.fuel_quota_applicable;
 
   return (
     <MobileListCard>
@@ -728,7 +761,18 @@ function VehicleMobileCard({
       </p>
       <MobileListField label="Movement Status">{vehicle.movement}</MobileListField>
       <MobileListField label="Color">{vehicle.color}</MobileListField>
+      <MobileListField label="Agency">{vehicle.agency}</MobileListField>
       <div className={`mt-3 ${rowActionsContainerClassName}`}>
+        {showAgencyMapping ? (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => onMapAgency(vehicle.id)}
+          >
+            Agency mapping
+          </Button>
+        ) : null}
         <DetailRowActionButton
           type="button"
           disabled={!crud.canRead}
@@ -742,17 +786,6 @@ function VehicleMobileCard({
           disabled={!crud.canDelete || deleteBusy}
           onClick={() => onAskDelete(vehicle.id)}
         />
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          className={
-            "h-8 gap-1 cursor-pointer rounded-lg font-normal border border-[var(--fms-neutral-border)] bg-[var(--fms-neutral-fill)] text-[var(--fms-neutral-text)] shadow-none hover:brightness-[0.98] [&_svg]:size-3.5 dark:border-[var(--fms-warning-border)]/55 dark:bg-[var(--fms-warning-fill)]/30 dark:text-[var(--fms-warning-text)] dark:hover:bg-[var(--fms-warning-fill)]/45"
-          }
-          onClick={() => onAssignAgency(vehicle.id)}
-        >
-          Agency Mapping
-        </Button>
       </div>
     </MobileListCard>
   );
@@ -762,10 +795,10 @@ function VehicleTableRow({
   serialNo,
   vehicle,
   crud,
+  showAgencyMapping,
+  onMapAgency,
   onAskDelete,
-  onAssignAgency,
   onAssignQuota,
-  onAssignDriver,
   onLocate,
   deleteBusy,
   assignQuotaBusy,
@@ -773,16 +806,17 @@ function VehicleTableRow({
   serialNo: number;
   vehicle: VehicleListRow;
   crud: ReturnType<typeof useRouteCrudPermissions>;
+  showAgencyMapping: boolean;
+  onMapAgency: (vehicleId: string) => void;
   onAskDelete: (id: string) => void;
-  onAssignAgency: (id: string) => void;
-  onAssignDriver: (id: string) => void;
   onAssignQuota: (vehicle: VehicleListRow) => void;
   onLocate: (vehicle: VehicleListRow) => void;
   deleteBusy: boolean;
   assignQuotaBusy: boolean;
 }) {
   const navigate = useNavigate();
-  const needsQuotaInitial = vehicle.quota_initialized === false;
+  const needsQuotaInitial =
+    vehicle.quota_initialized === false && vehicle.fuel_quota_applicable;
 
   return (
     <tr className="border-t border-[var(--fms-strokes)]">
@@ -822,34 +856,21 @@ function VehicleTableRow({
       </td>
       <td className="px-4 py-3">{vehicle.movement}</td>
       <td className="px-4 py-3">{vehicle.color}</td>
+      <td className="px-4 py-3">{vehicle.agency}</td>
 
       <td className="px-4 py-3">
         <div className={rowActionsContainerClassName}>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className={
-              "h-8 gap-1 cursor-pointer rounded-lg font-normal border border-[var(--fms-neutral-border)] bg-[var(--fms-neutral-fill)] text-[var(--fms-neutral-text)] shadow-none hover:brightness-[0.98] [&_svg]:size-3.5 dark:border-[var(--fms-warning-border)]/55 dark:bg-[var(--fms-warning-fill)]/30 dark:text-[var(--fms-warning-text)] dark:hover:bg-[var(--fms-warning-fill)]/45"
-            }
-            onClick={() => onAssignAgency(vehicle.id)}
-          >
-            Agency Mapping
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            disabled={
-              !crud.canAssign || isSecretariatVehicle(vehicle.designation_type)
-            }
-            size="sm"
-            className={
-              "h-8 gap-1 cursor-pointer rounded-lg font-normal border border-[var(--fms-neutral-border)] bg-[var(--fms-neutral-fill)] text-[var(--fms-neutral-text)] shadow-none hover:brightness-[0.98] [&_svg]:size-3.5 disabled:cursor-not-allowed dark:border-[var(--fms-warning-border)]/55 dark:bg-[var(--fms-warning-fill)]/30 dark:text-[var(--fms-warning-text)] dark:hover:bg-[var(--fms-warning-fill)]/45"
-            }
-            onClick={() => onAssignDriver(vehicle.id)}
-          >
-             Driver Assignment
-          </Button>
+          {showAgencyMapping ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="h-8 px-2.5"
+              onClick={() => onMapAgency(vehicle.id)}
+            >
+              Agency mapping
+            </Button>
+          ) : null}
           <DetailRowActionButton
             type="button"
             disabled={!crud.canRead}

@@ -144,6 +144,34 @@ export function buildMtoStatItems(summary: DashboardSummary | undefined): MtoSta
   return items
 }
 
+function fleetCountLook(label: string): { icon: LucideIcon; accent: string } {
+  const text = label.toLowerCase()
+  if (text.includes('inactive') || text.includes('surrender')) return { icon: Ban, accent: '#94a3b8' }
+  if (text.includes('maintenance')) return { icon: Wrench, accent: '#f59e0b' }
+  if (text.includes('active')) return { icon: CircleCheckBig, accent: '#16a34a' }
+  if (text.includes('loan')) return { icon: CarFront, accent: '#8b5cf6' }
+  if (text.includes('trip')) return { icon: Compass, accent: '#3b82f6' }
+  return { icon: CarFront, accent: '#3b82f6' }
+}
+
+/** Cards for every scalar count on `fleet`, placed ahead of the category mix. */
+export function buildFleetCountStatItems(summary: DashboardSummary | undefined): MtoStatItem[] {
+  if (!summary) return []
+
+  return summary.fleetCounts.map((slice) => {
+    const label = /fleet|vehicle/i.test(slice.label) ? slice.label : `Fleet · ${slice.label}`
+    return countCard(`fleet-count-${slice.label}`, { ...slice, label }, fleetCountLook(slice.label))
+  })
+}
+
+const SUPER_ADMIN_HIDDEN_STAT =
+  /pending review|parking pending|pending mto|maintenance pending|drop(?:ped)?[\s-]*off|assigned|planned|cancel|reject/i
+
+/** Super admin hides trip queues and the listed trip statuses. Amounts, fleet, and other counts stay. */
+export function omitSuperAdminHiddenStats(items: MtoStatItem[]): MtoStatItem[] {
+  return items.filter((item) => !SUPER_ADMIN_HIDDEN_STAT.test(item.label))
+}
+
 /** Queue rows when `/dashboard/pending-actions` is empty, using the summary counts. */
 export function pendingApprovalsFromSummary(
   summary: DashboardSummary | undefined,

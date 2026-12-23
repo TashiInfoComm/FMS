@@ -102,6 +102,26 @@ export function parseVehicleAssignmentRef(
   }
 }
 
+function pickAssignmentEntityType(assignment: ApiRecord): string {
+  const entity = assignment.entity
+  if (entity && typeof entity === 'object' && !Array.isArray(entity)) {
+    const entityRecord = entity as ApiRecord
+    const fromEntity = toText(entityRecord.entity_type ?? entityRecord.entityType).trim()
+    if (fromEntity) return fromEntity
+  }
+  return toText(assignment.entity_type ?? assignment.entityType).trim()
+}
+
+/** `Name (entity_type)` from `current_assignment` on the vehicle list payload. */
+export function formatCurrentAssignmentAgency(record: ApiRecord): string {
+  const assignment = pickAssignmentObject(record, 'current')
+  if (!assignment) return ''
+  const name = pickAssignmentEntityName(assignment)
+  const entityType = pickAssignmentEntityType(assignment)
+  if (name && entityType) return `${name} (${entityType})`
+  return name || entityType
+}
+
 export type VehicleAssignmentNames = {
   original: string | null
   current: string | null

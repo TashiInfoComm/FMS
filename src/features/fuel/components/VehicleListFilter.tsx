@@ -45,7 +45,6 @@ export function VehicleListFilter({ value, onChange }: VehicleListFilterProps) {
       onChange={onChange}
       options={options}
       loading={vehicles.isLoading}
-      error={vehicles.isError}
       hasMore={vehicles.hasMore}
       loadingMore={vehicles.isFetchingNextPage}
       onLoadMore={vehicles.fetchNextPage}

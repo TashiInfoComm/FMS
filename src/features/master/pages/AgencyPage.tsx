@@ -20,7 +20,6 @@ import { Switch } from '@/components/ui/switch'
 import {
   agencyListPath,
   buildHierarchyPayload,
-  buildHierarchyStatusPayload,
   emptyHierarchyFormValues,
   extractHierarchyList,
   AGENCY_HIERARCHY_SYNC_JOB_STORAGE_KEY,
@@ -58,12 +57,6 @@ import { showErrorToast, showSuccessToast } from '@/shared/lib/toast'
 const AGENCY_FORM_FIELDS: HierarchyFieldConfig[] = [
   { key: 'code', label: 'Agency Code', type: 'text', placeholder: 'Enter agency code' },
   { key: 'name', label: 'Agency Name', type: 'text', placeholder: 'Enter agency name' },
-  {
-    key: 'description',
-    label: 'Description',
-    type: 'textarea',
-    placeholder: 'Enter description for this agency',
-  },
 ]
 
 const TABLE_COLUMNS = ['Sl.No', 'Agency Name', 'Code', 'Status'] as const
@@ -308,7 +301,6 @@ export function AgencyPage() {
     const values = emptyHierarchyFormValues(AGENCY_FORM_FIELDS)
     values.code = toText(row.code)
     values.name = toText(row.name)
-    values.description = toText(row.description === '-' ? '' : row.description)
     reset(values)
     setDialogOpen(true)
   }
@@ -338,8 +330,13 @@ export function AgencyPage() {
     if (editingCode && !canUpdate) return
     if (!editingCode && !canCreate) return
 
+    const existingDescription = editingCode
+      ? toText(
+          normalizedRows.find((row) => toText(row.code) === editingCode)?.description,
+        )
+      : ''
     const payload = buildHierarchyPayload(
-      raw,
+      { ...raw, description: existingDescription === '-' ? '' : existingDescription },
       undefined,
       undefined,
       editingCode ? handlesDesignatedVehicles : undefined,
@@ -350,19 +347,6 @@ export function AgencyPage() {
       createMutation.mutate(payload)
     }
     closeDialog()
-  }
-
-  const onToggleStatus = (row: HierarchyTableRow, checked: boolean) => {
-    if (!canUpdate) return
-    const code = toText(row.code)
-    if (!code) {
-      showErrorToast('Missing code for agency status update')
-      return
-    }
-    updateMutation.mutate({
-      code,
-      payload: buildHierarchyStatusPayload(row, checked),
-    })
   }
 
   const goToDepartments = (row: HierarchyTableRow) => {
@@ -520,8 +504,7 @@ export function AgencyPage() {
                         <div className="inline-flex items-center gap-2">
                           <Switch
                             checked={Boolean(row.active)}
-                            onCheckedChange={(checked) => onToggleStatus(row, checked)}
-                            disabled={!canUpdate || updateMutation.isPending}
+                            disabled
                           />
                           <span className="text-xs text-[var(--fms-text-subheading)]">
                             {Boolean(row.active) ? 'Active' : 'Inactive'}

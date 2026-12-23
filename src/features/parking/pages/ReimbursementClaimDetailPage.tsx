@@ -12,6 +12,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { ParkingClaimStatusCell } from '@/features/parking/components/ParkingClaimStatusCell'
 import { ParkingLogRemarksText } from '@/features/parking/components/ParkingLogRemarksText'
@@ -153,7 +154,9 @@ export default function ReimbursementClaimDetailPage() {
   const [pageSize, setPageSize] = useState(10)
   const [decideDialogOpen, setDecideDialogOpen] = useState(false)
   const [decideAction, setDecideAction] = useState<ParkingClaimDecideAction>('APPROVE')
+  const [decideSkipNext, setDecideSkipNext] = useState(false)
   const [decideRemarks, setDecideRemarks] = useState('')
+  const [paymentInstructionNumber, setPaymentInstructionNumber] = useState('')
   const [returnDialogOpen, setReturnDialogOpen] = useState(false)
   const [returnLineItemId, setReturnLineItemId] = useState('')
   const [returnRemarks, setReturnRemarks] = useState('')
@@ -175,6 +178,7 @@ export default function ReimbursementClaimDetailPage() {
   )
 
   const totalAmount = selectedClaim?.amount ?? detailRows.reduce((sum, row) => sum + row.amount, 0)
+  const paymentInstructionNo = selectedClaim?.paymentInstructionNo?.trim() ?? ''
   const claimStatus = selectedClaim?.status ?? 'PENDING_APPROVAL'
   const totalCount = detailRows.length
   const totalPages = Math.max(1, Math.ceil(totalCount / Math.max(1, pageSize)))
@@ -207,31 +211,34 @@ export default function ReimbursementClaimDetailPage() {
     crud.canApprove &&
     isMtoCurrentLevel &&
     allLineItemsApproved
+  const skipToName = selectedClaim?.skipToName?.trim() ?? ''
+  const showMtoSkip =
+    showMtoApprove && Boolean(selectedClaim?.currentLevelCode) && Boolean(skipToName)
   const showMtoReject =
     canActAtCurrentLevel && reviewerRole === 'mto' && crud.isResolved && crud.canReject
   const isSecretariatClaim = selectedClaim?.channel?.trim().toUpperCase() === 'SECRETARIAT'
   const handlesDesignatedVehicles = userHandlesDesignatedVehicles(user)
   const showFinanceForward = isSecretariatClaim
     ? reviewerRole === 'finance' &&
-      handlesDesignatedVehicles &&
-      claimStatus === 'PENDING_APPROVAL'
+    handlesDesignatedVehicles &&
+    claimStatus === 'PENDING_APPROVAL'
     : reviewerRole === 'finance' &&
-      canActAtCurrentLevel &&
-      crud.isResolved &&
-      crud.canApprove &&
-      crud.canVerify
+    canActAtCurrentLevel &&
+    crud.isResolved &&
+    crud.canApprove &&
+    crud.canVerify
   const showFinanceReject = isSecretariatClaim
     ? false
     : reviewerRole === 'finance' &&
-      canActAtCurrentLevel &&
-      crud.isResolved &&
-      crud.canReject
+    canActAtCurrentLevel &&
+    crud.isResolved &&
+    crud.canReject
   const showAccountantPay = isSecretariatClaim
     ? reviewerRole === 'accountant' && handlesDesignatedVehicles && claimStatus === 'APPROVED'
     : reviewerRole === 'accountant' &&
-      canActAtCurrentLevel &&
-      crud.isResolved &&
-      crud.canPay
+    canActAtCurrentLevel &&
+    crud.isResolved &&
+    crud.canPay
   const showClaimDecisionActions =
     showMtoApprove ||
     showMtoReject ||
@@ -239,8 +246,9 @@ export default function ReimbursementClaimDetailPage() {
     showFinanceReject ||
     showAccountantPay
 
-  const decideDialogTitle =
-    decideAction === 'REJECT'
+  const decideDialogTitle = decideSkipNext
+    ? `Approve & Skip to ${skipToName}`
+    : decideAction === 'REJECT'
       ? 'Reject Claim'
       : reviewerRole === 'finance'
         ? 'Forward to Accountant'
@@ -248,9 +256,14 @@ export default function ReimbursementClaimDetailPage() {
           ? 'Pay Claim'
           : 'Approve Claim'
 
-  const openDecideDialog = (action: ParkingClaimDecideAction) => {
+  const isAccountantPayDialog =
+    reviewerRole === 'accountant' && decideAction === 'APPROVE' && !decideSkipNext
+
+  const openDecideDialog = (action: ParkingClaimDecideAction, skipNext = false) => {
     setDecideAction(action)
+    setDecideSkipNext(skipNext)
     setDecideRemarks('')
+    setPaymentInstructionNumber('')
     setDecideDialogOpen(true)
   }
 
@@ -259,10 +272,15 @@ export default function ReimbursementClaimDetailPage() {
       decideParkingClaim(resolvedClaimId, {
         action: decideAction,
         remarks: decideRemarks.trim(),
+        ...(decideSkipNext ? { skip_next: true } : {}),
+        ...(isAccountantPayDialog
+          ? { payment_instruction_no: paymentInstructionNumber.trim() }
+          : {}),
       }),
     onSuccess: async () => {
-      const successMessage =
-        decideAction === 'REJECT'
+      const successMessage = decideSkipNext
+        ? `Claim approved and skipped to ${skipToName}.`
+        : decideAction === 'REJECT'
           ? 'Claim rejected.'
           : reviewerRole === 'finance'
             ? 'Claim forwarded to Accountant.'
@@ -271,7 +289,9 @@ export default function ReimbursementClaimDetailPage() {
               : 'Claim approved.'
       showSuccessToast(successMessage)
       setDecideDialogOpen(false)
+      setDecideSkipNext(false)
       setDecideRemarks('')
+      setPaymentInstructionNumber('')
       await queryClient.invalidateQueries({
         queryKey: ['parking-reimbursement-claim-detail', resolvedClaimId],
       })
@@ -364,7 +384,7 @@ export default function ReimbursementClaimDetailPage() {
           disabled={isLineApproved || lineItemActionPending}
           className={cn(
             isLineApproved &&
-              'border-[var(--fms-success-border)] bg-[var(--fms-success-fill)] text-[var(--fms-success-text)] disabled:opacity-100 hover:brightness-100',
+            'border-[var(--fms-success-border)] bg-[var(--fms-success-fill)] text-[var(--fms-success-text)] disabled:opacity-100 hover:brightness-100',
           )}
           onClick={() => approveLineMutation.mutate(row.id)}
         />
@@ -564,20 +584,35 @@ export default function ReimbursementClaimDetailPage() {
             }}
           />
 
-          <Card className="rounded-xl border border-[#a6c7ff] bg-[#edf4ff]">
-            <CardContent className="flex flex-col gap-1 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
-              <p className="text-xs text-[var(--fms-text-subheading)]">Total Claim Amount</p>
-              <p className="text-2xl font-semibold text-[var(--fms-primary)]">
-                {formatCurrency(totalAmount)}
-              </p>
-            </CardContent>
-          </Card>
+          <div className={paymentInstructionNo ? 'grid gap-3 sm:grid-cols-2' : undefined}>
+            {paymentInstructionNo ? (
+              <Card className="rounded-xl border border-[#a6c7ff] bg-[#edf4ff]">
+                <CardContent className="flex flex-col gap-1 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+                  <p className="text-xs text-[var(--fms-text-subheading)]">Payment Instruction Number</p>
+                  <p className="text-2xl font-semibold text-[var(--fms-primary)]">{paymentInstructionNo}</p>
+                </CardContent>
+              </Card>
+            ) : null}
+            <Card className="rounded-xl border border-[#a6c7ff] bg-[#edf4ff]">
+              <CardContent className="flex flex-col gap-1 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+                <p className="text-xs text-[var(--fms-text-subheading)]">Total Claim Amount</p>
+                <p className="text-2xl font-semibold text-[var(--fms-primary)]">
+                  {formatCurrency(totalAmount)}
+                </p>
+              </CardContent>
+            </Card>
+          </div>
 
           {showClaimDecisionActions ? (
             <div className="flex flex-col justify-start gap-2 sm:flex-row sm:flex-wrap">
               {showMtoApprove ? (
                 <Button type="button" onClick={() => openDecideDialog('APPROVE')}>
                   Approve & Forward to Finance
+                </Button>
+              ) : null}
+              {showMtoSkip ? (
+                <Button type="button" onClick={() => openDecideDialog('APPROVE', true)}>
+                  Approve & Forward to Accountant
                 </Button>
               ) : null}
               {showFinanceForward ? (
@@ -626,17 +661,32 @@ export default function ReimbursementClaimDetailPage() {
           <DialogHeader>
             <DialogTitle>{decideDialogTitle}</DialogTitle>
           </DialogHeader>
-          <div className="space-y-2">
-            <Label htmlFor="claim-decide-remarks">
-              Remarks <span className="text-[var(--fms-delete)]">*</span>
-            </Label>
-            <textarea
-              id="claim-decide-remarks"
-              value={decideRemarks}
-              onChange={(event) => setDecideRemarks(event.target.value)}
-              placeholder="Enter remarks for this action."
-              className="min-h-[88px] w-full rounded-lg border border-[var(--fms-strokes)] bg-white px-3 py-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
-            />
+          <div className="space-y-3">
+            {isAccountantPayDialog ? (
+              <div className="space-y-2">
+                <Label htmlFor="claim-payment-instruction-number">
+                  Payment Instruction Number <span className="text-[var(--fms-delete)]">*</span>
+                </Label>
+                <Input
+                  id="claim-payment-instruction-number"
+                  value={paymentInstructionNumber}
+                  onChange={(event) => setPaymentInstructionNumber(event.target.value)}
+                  placeholder="Enter payment instruction number"
+                />
+              </div>
+            ) : null}
+            <div className="space-y-2">
+              <Label htmlFor="claim-decide-remarks">
+                Remarks <span className="text-[var(--fms-delete)]">*</span>
+              </Label>
+              <textarea
+                id="claim-decide-remarks"
+                value={decideRemarks}
+                onChange={(event) => setDecideRemarks(event.target.value)}
+                placeholder="Enter remarks for this action."
+                className="min-h-[88px] w-full rounded-lg border border-[var(--fms-strokes)] bg-white px-3 py-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+              />
+            </div>
           </div>
           <DialogFooter className="gap-2 sm:gap-0">
             <Button
@@ -654,7 +704,11 @@ export default function ReimbursementClaimDetailPage() {
                   ? 'bg-[#c53030] text-white hover:bg-[#b83232]'
                   : undefined
               }
-              disabled={!decideRemarks.trim() || decideMutation.isPending}
+              disabled={
+                !decideRemarks.trim() ||
+                (isAccountantPayDialog && !paymentInstructionNumber.trim()) ||
+                decideMutation.isPending
+              }
               onClick={() => decideMutation.mutate()}
             >
               {decideMutation.isPending ? 'Saving…' : 'Confirm'}

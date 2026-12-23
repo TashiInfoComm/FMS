@@ -20,31 +20,48 @@ import {
   useDashboardSummary,
 } from '@/features/dashboard/hooks/useDashboardQueries'
 import { errorMessageOf } from '@/features/dashboard/lib/dashboard-ui'
-import { buildMtoStatItems, pendingApprovalsFromSummary, visiblePendingActions } from '@/features/dashboard/lib/mto-stats'
+import {
+  buildFleetCountStatItems,
+  buildMtoStatItems,
+  omitSuperAdminHiddenStats,
+  pendingApprovalsFromSummary,
+  visiblePendingActions,
+} from '@/features/dashboard/lib/mto-stats'
 import { PageHeader } from '@/shared/components/PageHeader'
 import { useAccessControl } from '@/shared/hooks/useAccessControl'
 
 export function NationwideDashboard() {
-  const summaryQuery = useDashboardSummary()
-  const pendingActionsQuery = useDashboardPendingActions()
-  const costTrendQuery = useDashboardCostTrendByAgency()
-
-  const { roles } = useAccessControl()
+  const { role, roles } = useAccessControl()
+  const isCurrentSuperAdmin = role === 'fms-super-admin'
   const isSuperAdmin = roles.includes('fms-super-admin')
+
+  const summaryQuery = useDashboardSummary()
+  const pendingActionsQuery = useDashboardPendingActions(!isCurrentSuperAdmin)
+  const costTrendQuery = useDashboardCostTrendByAgency()
 
   const { roleTitle, scopeLabel } = useDashboardIdentity(summaryQuery.data?.scopeLabel)
 
   const summary = summaryQuery.data
-  const nationwideStats = useMemo(() => buildMtoStatItems(summary), [summary])
+  const nationwideStats = useMemo(() => {
+    const items = buildMtoStatItems(summary)
+    if (!isCurrentSuperAdmin) return items
+
+    const visible = omitSuperAdminHiddenStats(items)
+    const fleetCounts = buildFleetCountStatItems(summary)
+    const categoryAt = visible.findIndex((item) => item.id.startsWith('fleet-'))
+    if (categoryAt === -1) return [...visible, ...fleetCounts]
+    return [...visible.slice(0, categoryAt), ...fleetCounts, ...visible.slice(categoryAt)]
+  }, [isCurrentSuperAdmin, summary])
   const fleetStatus = summary?.fleetStatus ?? []
   const fleetStatusTotal = summary?.fleetStatusTotal ?? fleetStatus.reduce((sum, slice) => sum + slice.value, 0)
   const costTrend = costTrendQuery.data?.points ?? []
   const composition = costTrendQuery.data?.composition ?? { slices: [], total: 0 }
   const costByAgency = costTrendQuery.data ?? { slices: [], total: 0 }
   const pendingActions = useMemo(() => {
+    if (isCurrentSuperAdmin) return []
     const fromApi = visiblePendingActions(pendingActionsQuery.data ?? [])
     return fromApi.length > 0 ? fromApi : pendingApprovalsFromSummary(summary)
-  }, [pendingActionsQuery.data, summary])
+  }, [isCurrentSuperAdmin, pendingActionsQuery.data, summary])
 
   const summaryError = errorMessageOf(summaryQuery.error, 'Could not load dashboard summary.')
   const trendError = errorMessageOf(costTrendQuery.error, 'Could not load cost trend.')
@@ -91,17 +108,19 @@ export function NationwideDashboard() {
         </div>
       )}
 
-      <PendingActionsPanel
-        title="Pending Approvals"
-        badge="count"
-        actions={pendingActions}
-        isLoading={pendingActionsQuery.isLoading}
-        isError={pendingActionsQuery.isError && pendingActions.length === 0}
-        errorMessage={errorMessageOf(
-          pendingActionsQuery.error,
-          'Could not load pending approvals.',
-        )}
-      />
+      {isCurrentSuperAdmin ? null : (
+        <PendingActionsPanel
+          title="Pending Approvals"
+          badge="count"
+          actions={pendingActions}
+          isLoading={pendingActionsQuery.isLoading}
+          isError={pendingActionsQuery.isError && pendingActions.length === 0}
+          errorMessage={errorMessageOf(
+            pendingActionsQuery.error,
+            'Could not load pending approvals.',
+          )}
+        />
+      )}
 
       <div className="grid min-w-0 items-stretch gap-4 lg:grid-cols-2">
         <DashboardChartCard

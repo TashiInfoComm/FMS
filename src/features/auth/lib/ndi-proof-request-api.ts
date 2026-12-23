@@ -7,7 +7,7 @@ import {
 import type { ApiRecord } from "@/features/user/lib/roles-api";
 import { apiClient, apiPost, extractTokensFromAuthPayload } from "@/services/apiClient";
 
-export type NdiProofIntent = "login" | "registration";
+export type NdiProofIntent = "login" | "registration";  
 
 const PROOF_REQUEST_PATH = "/ndi/proof_request";
 const CALLBACK_RESULT_PATH = "/ndi/scan_result";

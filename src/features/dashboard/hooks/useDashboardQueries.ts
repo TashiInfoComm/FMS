@@ -21,12 +21,15 @@ export function useDashboardSummary() {
   })
 }
 
-export function useDashboardPendingActions() {
+export function useDashboardPendingActions(enabled = true) {
   const { role } = useAccessControl()
+  // Super admin has no pending-actions queue; never call the endpoint for that role.
+  const allowFetch = enabled && role !== 'fms-super-admin'
   return useQuery({
     queryKey: ['dashboard-pending-actions', role],
     queryFn: fetchDashboardPendingActions,
     staleTime: 30_000,
+    enabled: allowFetch,
   })
 }
 

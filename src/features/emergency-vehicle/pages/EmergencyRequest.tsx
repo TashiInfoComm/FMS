@@ -152,7 +152,7 @@ function EmergencyRequest() {
         <section className="space-y-5">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <h1 className="text-xl font-semibold text-[var(--fms-text-header)] sm:text-2xl">
-                    Emergency Request
+                    Deployment Request
                 </h1>
             </div>
 

@@ -18,7 +18,6 @@ import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import {
   buildHierarchyPayload,
-  buildHierarchyStatusPayload,
   emptyHierarchyFormValues,
   extractHierarchyList,
   hierarchyBasePath,
@@ -235,7 +234,6 @@ export function AgencyHierarchyCrudSection({
     const values = emptyHierarchyFormValues(formFields)
     values.code = toText(row.code)
     values.name = toText(row.name)
-    values.description = toText(row.description === '-' ? '' : row.description)
     reset(values)
     setDialogOpen(true)
   }
@@ -265,8 +263,13 @@ export function AgencyHierarchyCrudSection({
     if (editingCode && !canUpdate) return
     if (!editingCode && !canCreate) return
 
+    const existingDescription = editingCode
+      ? toText(
+          normalizedRows.find((row) => toText(row.code) === editingCode)?.description,
+        )
+      : ''
     const payload = buildHierarchyPayload(
-      raw,
+      { ...raw, description: existingDescription === '-' ? '' : existingDescription },
       parentField,
       parentId,
       editingCode ? handlesDesignatedVehicles : undefined,
@@ -277,19 +280,6 @@ export function AgencyHierarchyCrudSection({
       createMutation.mutate(payload)
     }
     closeDialog()
-  }
-
-  const onToggleStatus = (row: HierarchyTableRow, checked: boolean) => {
-    if (!canUpdate) return
-    const code = toText(row.code)
-    if (!code) {
-      showErrorToast(`Missing code for ${level.toLowerCase()} status update`)
-      return
-    }
-    updateMutation.mutate({
-      code,
-      payload: buildHierarchyStatusPayload(row, checked, parentField, parentId),
-    })
   }
 
   const isSubmitting = createMutation.isPending || updateMutation.isPending
@@ -391,8 +381,7 @@ export function AgencyHierarchyCrudSection({
                         <div className="inline-flex items-center gap-2">
                           <Switch
                             checked={Boolean(row.active)}
-                            onCheckedChange={(checked) => onToggleStatus(row, checked)}
-                            disabled={!canUpdate || updateMutation.isPending}
+                            disabled
                           />
                           <span className="text-xs text-[var(--fms-text-subheading)]">
                             {Boolean(row.active) ? 'Active' : 'Inactive'}
@@ -460,8 +449,7 @@ export function AgencyHierarchyCrudSection({
                     </span>
                     <Switch
                       checked={Boolean(row.active)}
-                      onCheckedChange={(checked) => onToggleStatus(row, checked)}
-                      disabled={!canUpdate || updateMutation.isPending}
+                      disabled
                     />
                     <span className="text-sm text-[var(--fms-text-subheading)]">
                       {Boolean(row.active) ? 'Active' : 'Inactive'}

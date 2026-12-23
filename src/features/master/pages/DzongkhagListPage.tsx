@@ -10,7 +10,11 @@ import { Card, CardContent } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { apiGet } from '@/services/apiClient'
 import { PageHeader } from '@/shared/components/PageHeader'
-import { DetailRowActionButton, rowActionsContainerClassName } from '@/shared/components/TableRowActionButtons'
+import {
+  DetailRowActionButton,
+  WorkshopRowActionButton,
+  rowActionsContainerClassName,
+} from '@/shared/components/TableRowActionButtons'
 import { TablePagination } from '@/shared/components/TablePagination'
 import { useRouteCrudPermissions } from '@/shared/hooks/useRouteCrudPermissions'
 import { applyPagination } from '@/shared/utils/pagination'
@@ -104,15 +108,20 @@ export function DzongkhagListPage() {
   const dzongkhagSerialBase = dzongkhagQuery.data?.serialBase ?? (dzongkhagPage - 1) * dzongkhagPageSize
   // Passes dzongkhag id in the path and display name in the query string for the gewog page header.
   const goToGewogList = (row: DzongkhagRow) => {
-    if (!crud.canRead) return
+    if (!crud.canRead || !row.id) return
     navigate(`/master/dzongkhag-gewog/${encodeURIComponent(row.id)}/gewogs?name=${encodeURIComponent(row.name)}`)
+  }
+
+  const goToWorkshopList = (row: DzongkhagRow) => {
+    if (!crud.canRead || !row.id) return
+    navigate(`/master/dzongkhags/${encodeURIComponent(row.id)}/workshops?name=${encodeURIComponent(row.name)}`)
   }
 
   return (
     <section className="space-y-5">
       <PageHeader
         title="Dzongkhag List"
-        subtitle="Select a dzongkhag to view gewogs on a separate page"
+        subtitle="Select a dzongkhag to view gewogs or workshops"
       />
 
       <Card className="rounded-xl border border-[var(--fms-strokes)] bg-white p-2 sm:p-4">
@@ -201,6 +210,12 @@ export function DzongkhagListPage() {
                               disabled={!crud.canRead}
                               onClick={() => goToGewogList(row)}
                               aria-label={`View gewogs for ${row.name || "selected dzongkhag"}`}
+                            />
+                            <WorkshopRowActionButton
+                              type="button"
+                              disabled={!crud.canRead}
+                              onClick={() => goToWorkshopList(row)}
+                              aria-label={`View workshops for ${row.name || "selected dzongkhag"}`}
                             />
                           </div>
                         </td>

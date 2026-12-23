@@ -226,7 +226,7 @@ export function buildHierarchyPayload(
   const payload: Record<string, string | number | boolean> = {
     code: form.code.trim(),
     name: form.name.trim(),
-    description: form.description.trim(),
+    description: (form.description ?? '').trim(),
     display_order: 1,
     active: true,
   }

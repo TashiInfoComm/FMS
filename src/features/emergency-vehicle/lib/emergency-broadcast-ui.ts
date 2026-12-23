@@ -38,9 +38,3 @@ export function formatEmergencyBroadcastStatusLabel(
 export function emergencyBroadcastStatusStyles(status: EmergencyBroadcastStatus) {
   return STATUS_STYLES[status]
 }
-
-/** Reads and trims `VITE_MAP_API_KEY` (spaces around `=` in `.env` are tolerated). */
-export function getGoogleMapsApiKey(): string {
-  const raw = import.meta.env.VITE_MAP_API_KEY as string | undefined
-  return typeof raw === 'string' ? raw.trim() : ''
-}

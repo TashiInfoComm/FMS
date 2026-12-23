@@ -15,12 +15,14 @@ import { DivisionListPage } from '@/features/master/pages/DivisionListPage'
 import { SubDivisionListPage } from '@/features/master/pages/SubDivisionListPage'
 import { DestinationPage } from '@/features/master/pages/DestinationPage'
 import { DzongkhagListPage } from '@/features/master/pages/DzongkhagListPage'
+import { DzongkhagWorkshopListPage } from '@/features/master/pages/DzongkhagWorkshopListPage'
 import { FuelTypePage } from '@/features/master/pages/FuelTypePage'
 import { GewogListPage } from '@/features/master/pages/GewogListPage'
 import { InsuranceProviderPage } from '@/features/master/pages/InsuranceProviderPage'
-import { MaintenanceProblemCategory } from '@/features/master/pages/MaintenanceProblemCategory'
+import { MaintenanceTypeServiceParts } from '@/features/master/pages/MaintenanceTypeServiceParts'
 import { MaintenanceTypePage } from '@/features/master/pages/MaintenanceTypePage'
 import { PurposeOfJourneyPage } from '@/features/master/pages/PurposeOfJourneyPage'
+import { ServicePartsPage } from '@/features/master/pages/ServicePartsPage'
 import { TripTypePage } from '@/features/master/pages/TripTypePage'
 import { ModuleFormPage } from '@/features/modules/pages/ModuleFormPage'
 import { ModuleListPage } from '@/features/modules/pages/ModuleListPage'
@@ -35,6 +37,7 @@ import { RoleFormPage } from '@/features/user/components/RoleFormPage'
 import { VehicleStatusPage } from '@/features/master/pages/VehicleStatusPage'
 import { VehicleCategoryDetailPage } from '@/features/master/pages/VehicleCategoryDetailPage'
 import { VehicleTypeCategoryPage } from '@/features/master/pages/VehicleTypeCategoryPage'
+import { WorkshopPage } from '@/features/master/pages/WorkshopPage'
 import { AssignVehicleCreatePage } from '@/features/vehicles/pages/AssignVehicleCreatePage'
 import { AssignVehicleDetailPage } from '@/features/vehicles/pages/AssignVehicleDetailPage'
 import { AssignVehicleEditPage } from '@/features/vehicles/pages/AssignVehicleEditPage'
@@ -97,6 +100,7 @@ import CreateSecretariatTripRequisition from '@/features/trips/pages/CreateSecre
 import SecretariatRequisitionDetail from '@/features/trips/pages/SecretariatRequisitionDetail'
 import SecretariatTripRequisition from '@/features/trips/pages/SecretariatTripRequisition'
 import VehicleEmissionRenewalAmount from '@/features/master/pages/VehicleEmissionRenewalAmount'
+import EventAuditLog from '@/features/audit-log/EventAuditLog'
 
 
 export function AppRoutes() {
@@ -136,6 +140,10 @@ export function AppRoutes() {
             path="/master/dzongkhag-gewog/:dzongkhagId/gewogs"
             element={<GewogListPage />}
           />
+          <Route
+            path="/master/dzongkhags/:dzongkhagId/workshops"
+            element={<DzongkhagWorkshopListPage />}
+          />
           <Route path="/master/fuel-type" element={<FuelTypePage />} />
           <Route
             path="/master/insurance-provider"
@@ -146,9 +154,11 @@ export function AppRoutes() {
             element={<MaintenanceTypePage />}
           />
           <Route
-            path="/master/maintenance-type/:maintenanceTypeCode/problem-categories"
-            element={<MaintenanceProblemCategory />}
+            path="/master/maintenance-type/:maintenanceTypeId/service-parts"
+            element={<MaintenanceTypeServiceParts />}
           />
+          <Route path="/master/workshops" element={<WorkshopPage />} />
+          <Route path="/master/service-parts" element={<ServicePartsPage />} />
           <Route
             path="/master/purpose-of-journey"
             element={<PurposeOfJourneyPage />}
@@ -313,6 +323,9 @@ export function AppRoutes() {
           <Route path="/reports/parking" element={<ParkingReports />} />
           <Route path="/reports/maintenance" element={<MaintenanceReports />} />
           <Route path="/reports/trips" element={<TripReports />} />
+          {/* Audit log routes */}
+          <Route path="/audit/events" element={<EventAuditLog />} />
+
         </Route>
       </Routes>
     </BrowserRouter>

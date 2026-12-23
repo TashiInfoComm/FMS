@@ -246,8 +246,13 @@ export function AssignVehicleForm({ mode, assignmentId }: AssignVehicleFormProps
     !saveMutation.isPending &&
     (isEdit ? formInitialized : true)
 
-  const permissionDenied =
-    crud.isResolved && (isEdit ? !crud.canUpdate : !crud.canCreate)
+  const canCreateAssignment = isVehicleAssign
+    ? vehicleCrud.canCreate || vehicleCrud.canAssign
+    : crud.canCreate
+  const permissionDenied = isVehicleAssign
+    ? vehicleCrud.isResolved &&
+      (isEdit ? !vehicleCrud.canUpdate : !canCreateAssignment)
+    : crud.isResolved && (isEdit ? !crud.canUpdate : !canCreateAssignment)
 
   const isLoadingEdit = isEdit && (assignmentQuery.isLoading || !formInitialized)
 

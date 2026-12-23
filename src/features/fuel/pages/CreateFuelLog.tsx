@@ -18,6 +18,7 @@ import { Label } from '@/components/ui/label'
 import { FuelLogStatusCell } from '@/features/fuel/components/FuelLogStatusCell'
 import {
   createFuelLog,
+  FUEL_LOG_VEHICLE_ENERGY_SOURCE,
   fetchDesignatedOfficialVehicleOptions,
   fetchDriverVehicles,
   fetchFuelLogById,
@@ -618,10 +619,12 @@ function CreateFuelLogPage() {
 
   const vehiclesQuery = useQuery({
     queryKey: useDesignatedVehicles
-      ? ['fuel-logs', 'secretariat-vehicles']
-      : ['fuel-logs', 'driver-vehicles', driverId],
+      ? ['fuel-logs', 'secretariat-vehicles', FUEL_LOG_VEHICLE_ENERGY_SOURCE]
+      : ['fuel-logs', 'driver-vehicles', driverId, FUEL_LOG_VEHICLE_ENERGY_SOURCE],
     queryFn: () =>
-      useDesignatedVehicles ? fetchDesignatedOfficialVehicleOptions() : fetchDriverVehicles(driverId),
+      useDesignatedVehicles
+        ? fetchDesignatedOfficialVehicleOptions({ energySource: FUEL_LOG_VEHICLE_ENERGY_SOURCE })
+        : fetchDriverVehicles(driverId),
     enabled: useDesignatedVehicles
       ? !crud.isResolved || canCreateFuelLog
       : Boolean(driverId) && (!crud.isResolved || canCreateFuelLog),

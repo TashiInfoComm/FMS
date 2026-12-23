@@ -16,6 +16,7 @@ import {
   resubmitQuotaRequestMto,
   reviewQuotaRequestFinance,
   reviewQuotaRequestMto,
+  type QuotaRequestForwardTarget,
   topUpQuotaRequest,
   type QuotaRequestListRow,
 } from '@/features/fuel/lib/quota-requests-api'
@@ -102,6 +103,9 @@ function QuotaRequestDetailContent({
   const [assignedDriverName, setAssignedDriverName] = useState(request.assignedDriverName)
   const [rejectDialogOpen, setRejectDialogOpen] = useState(false)
   const [rejectRemarks, setRejectRemarks] = useState('')
+  const [forwardDialogOpen, setForwardDialogOpen] = useState(false)
+  const [forwardTo, setForwardTo] = useState<QuotaRequestForwardTarget | null>(null)
+  const [forwardRemarks, setForwardRemarks] = useState('')
 
   useEffect(() => {
     setPrepaymentAmount(String(resolvePrepaymentAmount(request)))
@@ -123,12 +127,14 @@ function QuotaRequestDetailContent({
   const parsedPrepayment = Number(prepaymentAmount)
   const assignedDriverNameMissing =
     requireAssignedDriverName && assignedDriverName.trim().length === 0
+  const hasValidPrepayment = Number.isFinite(parsedPrepayment) && parsedPrepayment > 0
+  const mtoForwardsFromDialog = canActAsMto || canRouteAsMto
   const canSubmit =
     replenishMode &&
-    Number.isFinite(parsedPrepayment) &&
-    parsedPrepayment > 0 &&
+    hasValidPrepayment &&
     remarks.trim().length > 0 &&
     !assignedDriverNameMissing
+  const canForwardSubmit = hasValidPrepayment && forwardRemarks.trim().length > 0 && !assignedDriverNameMissing
   const canRejectSubmit =
     Number.isFinite(parsedPrepayment) &&
     parsedPrepayment > 0 &&
@@ -138,9 +144,11 @@ function QuotaRequestDetailContent({
     mutationFn: async ({
       action,
       overrideRemarks,
+      forwardTo,
     }: {
       action: 'forward' | 'approve' | 'reject'
       overrideRemarks?: string
+      forwardTo?: QuotaRequestForwardTarget
     }) => {
       if (!crud.canUpdate && crud.isResolved) {
         throw new Error('You do not have permission to review this request')
@@ -160,6 +168,7 @@ function QuotaRequestDetailContent({
           parsedPrepayment,
           effectiveRemarks,
           action === 'forward' && requireAssignedDriverName ? assignedDriverName : undefined,
+          action === 'forward' ? forwardTo : undefined,
         )
         return
       }
@@ -172,7 +181,9 @@ function QuotaRequestDetailContent({
     onSuccess: async (_, variables) => {
       const successLabel =
         variables.action === 'forward'
-          ? 'forwarded'
+          ? variables.forwardTo === 'ACCOUNTANT'
+            ? 'forwarded to Accountant'
+            : 'forwarded to Finance office'
           : variables.action === 'approve'
             ? 'approved'
             : 'rejected'
@@ -234,17 +245,30 @@ function QuotaRequestDetailContent({
     },
   })
 
-  const handleAction = (action: 'forward' | 'approve' | 'reject') => {
+  const handleAction = (
+    action: 'forward' | 'approve' | 'reject',
+    nextForwardTo?: QuotaRequestForwardTarget,
+  ) => {
     if (action === 'reject') {
       setRejectDialogOpen(true)
       return
     }
+    if (action === 'forward') {
+      if (!hasValidPrepayment) {
+        showErrorToast('Enter approved amount before submitting')
+        return
+      }
+      if (assignedDriverNameMissing) {
+        showErrorToast('Enter the driver name before submitting')
+        return
+      }
+      setForwardTo(nextForwardTo ?? 'FINANCE')
+      setForwardRemarks('')
+      setForwardDialogOpen(true)
+      return
+    }
     if (!canSubmit) {
-      if (
-        !Number.isFinite(parsedPrepayment) ||
-        parsedPrepayment <= 0 ||
-        remarks.trim().length === 0
-      ) {
+      if (!hasValidPrepayment || remarks.trim().length === 0) {
         showErrorToast('Enter approved amount and remarks before submitting')
         return
       }
@@ -255,7 +279,24 @@ function QuotaRequestDetailContent({
       showErrorToast('Enter approved amount and remarks before submitting')
       return
     }
-    reviewMutation.mutate({ action })
+    reviewMutation.mutate({ action, forwardTo: nextForwardTo })
+  }
+
+  const handleConfirmForward = () => {
+    if (!forwardTo) return
+    if (!canForwardSubmit) {
+      showErrorToast('Enter remarks before forwarding')
+      return
+    }
+    reviewMutation.mutate(
+      { action: 'forward', forwardTo, overrideRemarks: forwardRemarks },
+      {
+        onSuccess: () => {
+          setForwardDialogOpen(false)
+          setRemarks(forwardRemarks.trim())
+        },
+      },
+    )
   }
 
   const handleConfirmReject = () => {
@@ -317,7 +358,7 @@ function QuotaRequestDetailContent({
               />
             )}
 
-            {replenishMode ? (
+            {replenishMode && !mtoForwardsFromDialog ? (
               <div className="space-y-2 sm:col-span-2">
                 <Label htmlFor="finance-remarks">
                   Remarks <RequiredMark />
@@ -330,7 +371,7 @@ function QuotaRequestDetailContent({
                   className="min-h-[88px] w-full rounded-lg border border-[var(--fms-strokes)] bg-white px-3 py-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
                 />
               </div>
-            ) : (
+            ) : replenishMode ? null : (
               <DetailFieldBox
                 label="Remarks"
                 value={request.remarks || '—'}
@@ -366,14 +407,22 @@ function QuotaRequestDetailContent({
       {replenishMode && (canActAsMto || canActAsFinanceOfficer || canResubmitAsMto || canRouteAsMto) ? (
         <div className="flex flex-wrap gap-3">
           {canActAsMto || canRouteAsMto ? (
-            <Button
-              type="button"
-              className="bg-[var(--fms-button)] hover:bg-[var(--fms-button-hover)]"
-              //disabled={!canSubmit || (!crud.canUpdate && crud.isResolved) || reviewMutation.isPending}
-              onClick={() => handleAction('forward')}
-            >
-              Forward 
-            </Button>
+            <>
+              <Button
+                type="button"
+                className="bg-[var(--fms-button)] hover:bg-[var(--fms-button-hover)]"
+                onClick={() => handleAction('forward', 'FINANCE')}
+              >
+                Forward to Finance office
+              </Button>
+              <Button
+                type="button"
+                className="bg-[var(--fms-button)] hover:bg-[var(--fms-button-hover)]"
+                onClick={() => handleAction('forward', 'ACCOUNTANT')}
+              >
+                Forward to Accountant
+              </Button>
+            </>
           ) : null}
           {canActAsFinanceOfficer ? (
             <Button
@@ -421,6 +470,52 @@ function QuotaRequestDetailContent({
           </Button>
         </div>
       ) : null}
+
+      <Dialog
+        open={forwardDialogOpen}
+        onOpenChange={(open) => {
+          if (reviewMutation.isPending) return
+          setForwardDialogOpen(open)
+        }}
+      >
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>
+              {forwardTo === 'ACCOUNTANT' ? 'Forward to Accountant' : 'Forward to Finance office'}
+            </DialogTitle>
+          </DialogHeader>
+          <div className="space-y-2">
+            <Label htmlFor="forward-remarks">
+              Remarks <RequiredMark />
+            </Label>
+            <textarea
+              id="forward-remarks"
+              value={forwardRemarks}
+              onChange={(event) => setForwardRemarks(event.target.value)}
+              placeholder="Enter remarks for this action."
+              className="min-h-[88px] w-full rounded-lg border border-[var(--fms-strokes)] bg-white px-3 py-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+            />
+          </div>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setForwardDialogOpen(false)}
+              disabled={reviewMutation.isPending}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              className="bg-[var(--fms-button)] hover:bg-[var(--fms-button-hover)]"
+              onClick={handleConfirmForward}
+              disabled={!canForwardSubmit || reviewMutation.isPending}
+            >
+              {reviewMutation.isPending ? 'Saving…' : 'Confirm'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={rejectDialogOpen} onOpenChange={setRejectDialogOpen}>
         <DialogContent className="max-w-md">

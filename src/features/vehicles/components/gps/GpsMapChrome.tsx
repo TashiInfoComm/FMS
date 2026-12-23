@@ -12,7 +12,7 @@ export function GpsMapFrame({
   return (
     <div
       className={cn(
-        'relative overflow-hidden rounded-lg border border-[var(--fms-strokes)] bg-[#f6f6f7]',
+        'relative isolate z-0 overflow-hidden rounded-lg border border-[var(--fms-strokes)] bg-[#f6f6f7]',
         className,
       )}
     >

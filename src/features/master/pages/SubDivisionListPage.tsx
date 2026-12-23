@@ -20,12 +20,6 @@ const SUB_DIVISION_FORM_FIELDS = [
     type: 'text' as const,
     placeholder: 'Enter sub-division name',
   },
-  {
-    key: 'description',
-    label: 'Description',
-    type: 'textarea' as const,
-    placeholder: 'Enter description for this sub-division',
-  },
 ]
 
 export function SubDivisionListPage() {

@@ -2,7 +2,7 @@
 // Agency, status, movement status, and other nested relations use embedded objects from the vehicle response.
 import { Pencil } from 'lucide-react'
 import { useMemo } from 'react'
-import { Link, useLocation, useParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 
 import { Button } from '@/components/ui/button'
@@ -170,8 +170,20 @@ type VehicleDetailLocationState = {
   fromDesignatedList?: boolean
 }
 
+function isSecretariatVehicle(designationType: string) {
+  return designationType.trim().toUpperCase() === 'SECRETARIAT'
+}
+
+function readDesignationType(record: ApiRecord | undefined): string {
+  if (!record) return ''
+  const flat = flattenVehicleDetailRecord(record)
+  const value = flat.designation_type ?? flat.designationType
+  return typeof value === 'string' ? value : ''
+}
+
 export function VehicleDetailPage() {
   const { vehicleId } = useParams<{ vehicleId: string }>()
+  const navigate = useNavigate()
   const location = useLocation()
   const fromDesignatedList = Boolean(
     (location.state as VehicleDetailLocationState | null)?.fromDesignatedList,
@@ -201,6 +213,17 @@ export function VehicleDetailPage() {
     return pickTitle(record)
   }, [vehicleQuery.data])
 
+  const designationType = useMemo(
+    () => readDesignationType(vehicleQuery.data),
+    [vehicleQuery.data],
+  )
+  const driverAssignmentDisabled =
+    !crud.canAssign ||
+    vehicleQuery.isLoading ||
+    vehicleQuery.isError ||
+    !vehicleQuery.data ||
+    isSecretariatVehicle(designationType)
+
   if (crud.isLoading || !crud.isResolved) {
     return (
       <section className="space-y-5">
@@ -228,16 +251,43 @@ export function VehicleDetailPage() {
           title={vehicleQuery.isLoading ? 'Vehicle detail' : title}
           subtitle="Detail Vehicle Information "
         />
-        {crud.canUpdate && vehicleId && !fromDesignatedList ? (
-          <Button variant="default" asChild className="w-full sm:w-auto">
-            <Link
-              to={`/vehicle/list/${encodeURIComponent(vehicleId)}/edit`}
-              className="inline-flex items-center justify-center gap-2"
+        {vehicleId ? (
+          <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center sm:justify-end">
+            {/* <Button
+              type="button"
+              variant="outline"
+              className="w-full sm:w-auto"
+              onClick={() =>
+                navigate(
+                  `/vehicle/list/${encodeURIComponent(vehicleId)}/agency-assignments`,
+                )
+              }
             >
-              <Pencil className="h-4 w-4" aria-hidden />
-              Edit vehicle
-            </Link>
-          </Button>
+              Agency Mapping
+            </Button> */}
+            <Button
+              type="button"
+              variant="outline"
+              className="w-full sm:w-auto"
+              disabled={driverAssignmentDisabled}
+              onClick={() =>
+                navigate(`/vehicle/list/${encodeURIComponent(vehicleId)}/drivers`)
+              }
+            >
+              Driver Assignment
+            </Button>
+            {crud.canUpdate && !fromDesignatedList ? (
+              <Button variant="default" asChild className="w-full sm:w-auto">
+                <Link
+                  to={`/vehicle/list/${encodeURIComponent(vehicleId)}/edit`}
+                  className="inline-flex items-center justify-center gap-2"
+                >
+                  <Pencil className="h-4 w-4" aria-hidden />
+                  Edit vehicle
+                </Link>
+              </Button>
+            ) : null}
+          </div>
         ) : null}
       </div>
 

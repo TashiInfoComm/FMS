@@ -14,12 +14,6 @@ import {
 const DEPARTMENT_FORM_FIELDS = [
   { key: 'code', label: 'Department Code', type: 'text' as const, placeholder: 'Enter department code' },
   { key: 'name', label: 'Department Name', type: 'text' as const, placeholder: 'Enter department name' },
-  {
-    key: 'description',
-    label: 'Description',
-    type: 'textarea' as const,
-    placeholder: 'Enter description for this department',
-  },
 ]
 
 export function DepartmentListPage() {

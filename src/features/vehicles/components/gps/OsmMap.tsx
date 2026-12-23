@@ -13,14 +13,21 @@ import { cn } from '@/lib/utils'
 type OsmMapProps = {
   children?: ReactNode
   className?: string
+  center?: LatLngExpression
+  zoom?: number
 }
 
 /** Shared OpenStreetMap canvas. Callers add markers as children. */
-export function OsmMap({ children, className }: OsmMapProps) {
+export function OsmMap({
+  children,
+  className,
+  center = BHUTAN_MAP_CENTER,
+  zoom = 7,
+}: OsmMapProps) {
   return (
     <MapContainer
-      center={BHUTAN_MAP_CENTER}
-      zoom={7}
+      center={center}
+      zoom={zoom}
       minZoom={3}
       maxZoom={19}
       scrollWheelZoom

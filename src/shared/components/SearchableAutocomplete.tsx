@@ -144,7 +144,7 @@ export function useModalScrollableList(
   }, [enabled, listRef])
 }
 
-const AUTOCOMPLETE_PANEL_Z_INDEX = '200'
+const AUTOCOMPLETE_PANEL_Z_INDEX = '1200'
 
 /**
  * Place the menu on document.body with fixed coordinates so cards and page
@@ -210,7 +210,7 @@ export function useAnchoredAutocompletePanel(
 
 export function autocompletePanelClassName(className?: string) {
   return cn(
-    'pointer-events-auto fixed z-[200] overflow-hidden rounded-xl border border-[var(--fms-strokes)] bg-popover text-popover-foreground shadow-md ring-1 ring-foreground/10',
+    'pointer-events-auto fixed z-[1200] overflow-hidden rounded-xl border border-[var(--fms-strokes)] bg-popover text-popover-foreground shadow-md ring-1 ring-foreground/10',
     className,
   )
 }

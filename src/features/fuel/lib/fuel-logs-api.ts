@@ -699,11 +699,16 @@ function mapDriverVehicleOption(record: ApiRecord): DriverVehicleOption | null {
   }
 }
 
+/** Fuel-log vehicle lists only: liquid fuel and hybrid. Electric vehicles are excluded. */
+export const FUEL_LOG_VEHICLE_ENERGY_SOURCE = 'FUEL,HYBRID'
+
 export async function fetchDriverVehicles(driverId: string): Promise<DriverVehicleOption[]> {
   const trimmed = driverId.trim()
   if (!trimmed) return []
 
-  const payload = await apiGet<unknown>(`/drivers/${encodeURIComponent(trimmed)}/vehicles`)
+  const payload = await apiGet<unknown>(
+    `/drivers/${encodeURIComponent(trimmed)}/vehicles?energy_source=${FUEL_LOG_VEHICLE_ENERGY_SOURCE}`,
+  )
   const vehicleIds = extractDriverVehicleIds(payload)
   if (vehicleIds.length === 0) return []
 
@@ -726,8 +731,10 @@ const SECRETARIAT_VEHICLE_PAGE_SIZE = 100
 const SECRETARIAT_VEHICLE_MAX_PAGES = 20
 const SECRETARIAT_DESIGNATION_TYPE = 'SECRETARIAT'
 
-function secretariatVehiclesPath(page: number, pageSize: number): string {
-  return `/vehicles?page=${page}&page_size=${pageSize}&designation_type=${SECRETARIAT_DESIGNATION_TYPE}`
+function secretariatVehiclesPath(page: number, pageSize: number, energySource = ''): string {
+  const path = `/vehicles?page=${page}&page_size=${pageSize}&designation_type=${SECRETARIAT_DESIGNATION_TYPE}`
+  const source = energySource.trim()
+  return source ? `${path}&energy_source=${source}` : path
 }
 
 function presentText(value: string): string {
@@ -760,9 +767,13 @@ function secretariatVehicleOption(record: ApiRecord): DriverVehicleOption | null
 }
 
 /** Secretariat vehicles for an MTO who handles designated vehicles. */
-export async function fetchDesignatedOfficialVehicleOptions(): Promise<DriverVehicleOption[]> {
+export async function fetchDesignatedOfficialVehicleOptions(query?: {
+  /** When set, `GET /vehicles` is limited to these energy sources. Fuel-log create only. */
+  energySource?: string
+}): Promise<DriverVehicleOption[]> {
+  const energySource = query?.energySource?.trim() ?? ''
   const pageSize = SECRETARIAT_VEHICLE_PAGE_SIZE
-  const firstPayload = await apiGet<unknown>(secretariatVehiclesPath(1, pageSize))
+  const firstPayload = await apiGet<unknown>(secretariatVehiclesPath(1, pageSize, energySource))
   const firstRecords = extractVehicleList(firstPayload)
   const firstPage = applyPagination(firstPayload, firstRecords, 1, pageSize, {
     page: 1,
@@ -775,7 +786,7 @@ export async function fetchDesignatedOfficialVehicleOptions(): Promise<DriverVeh
     const rest = await Promise.all(
       Array.from({ length: pageCount - 1 }, (_, index) =>
         apiGet<unknown>(
-          secretariatVehiclesPath(index + 2, firstPage.effectivePageSize || pageSize),
+          secretariatVehiclesPath(index + 2, firstPage.effectivePageSize || pageSize, energySource),
         ),
       ),
     )

@@ -265,7 +265,7 @@ function CreateEmergencyBroadcast() {
     <section className="space-y-5">
       <BackToListButton to="/emergency/broadcast" />
       <PageHeader
-        title="Emergency Assistance Request"
+        title="Emergency Deployment Request"
         subtitle="Create one or more incident requirements to broadcast."
       />
 

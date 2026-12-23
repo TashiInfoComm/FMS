@@ -1,5 +1,5 @@
 /** Outlined row actions using :root --fms-* tokens (index.css / globals.css). */
-import { Pencil, Trash2, BookmarkX, CheckCircle, Undo2, EyeIcon, CalendarPlus, CalendarX2Icon, Send, UserRoundCheck, UserRoundX } from 'lucide-react'
+import { Pencil, Trash2, BookmarkX, CheckCircle, Undo2, EyeIcon, Warehouse, CalendarPlus, CalendarX2Icon, Send, UserRoundCheck, UserRoundX } from 'lucide-react'
 import type { ComponentProps, ReactNode } from 'react'
 
 import { Button } from '@/components/ui/button'
@@ -51,6 +51,29 @@ export function DetailRowActionButton({ className, name, tooltip, ...props }: Ro
         </Button>
       </TooltipTrigger>
       <TooltipContent>{label}</TooltipContent>
+    </Tooltip>
+  )
+}
+
+export function WorkshopRowActionButton({
+  className,
+  tooltip = 'View workshops',
+  ...props
+}: RowActionButtonProps & RowActionTooltipProps) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className={cn(detailRowActionButtonClassName, className)}
+          {...props}
+        >
+          <Warehouse aria-hidden />
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent>{tooltip}</TooltipContent>
     </Tooltip>
   )
 }

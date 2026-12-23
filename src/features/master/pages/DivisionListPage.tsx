@@ -14,12 +14,6 @@ import {
 const DIVISION_FORM_FIELDS = [
   { key: 'code', label: 'Division Code', type: 'text' as const, placeholder: 'Enter division code' },
   { key: 'name', label: 'Division Name', type: 'text' as const, placeholder: 'Enter division name' },
-  {
-    key: 'description',
-    label: 'Description',
-    type: 'textarea' as const,
-    placeholder: 'Enter description for this division',
-  },
 ]
 
 export function DivisionListPage() {

@@ -19,7 +19,7 @@ import {
 } from '@/features/designated-vehicle/lib/designated-vehicle-api'
 import {
   VEHICLE_DESIGNATED_TYPE_OPTIONS,
-  normalizeVehicleDesignatedType,
+  designatedTypeOmitsOfficial,
   vehicleDesignatedTypeLabel,
   type AssignDesignatedVehicleFormValues,
 } from '@/features/designated-vehicle/lib/designated-vehicle-types'
@@ -253,17 +253,16 @@ export function AssignDesignatedVehicleDialog({
       showErrorToast('Please select a vehicle designated type.')
       return
     }
-    const secretariat =
-      normalizeVehicleDesignatedType(form.designationType) === 'SECRETARIAT'
-    if (!secretariat && !form.officialCid.trim()) {
+    const omitsOfficial = designatedTypeOmitsOfficial(form.designationType)
+    if (!omitsOfficial && !form.officialCid.trim()) {
       showErrorToast('Official CID is required.')
       return
     }
-    if (!secretariat && !form.officialName.trim()) {
+    if (!omitsOfficial && !form.officialName.trim()) {
       showErrorToast('Official name could not be resolved. Search by CID first.')
       return
     }
-    if (!secretariat && !form.designation.trim()) {
+    if (!omitsOfficial && !form.designation.trim()) {
       showErrorToast('Official designation could not be resolved. Search by CID first.')
       return
     }
@@ -271,15 +270,14 @@ export function AssignDesignatedVehicleDialog({
       ...form,
       vehicleId,
       driverName: driverDisplayName,
-      officialCid: secretariat ? '' : form.officialCid,
-      officialName: secretariat ? '' : form.officialName,
-      designation: secretariat ? '' : form.designation,
+      officialCid: omitsOfficial ? '' : form.officialCid,
+      officialName: omitsOfficial ? '' : form.officialName,
+      designation: omitsOfficial ? '' : form.designation,
     })
   }
 
   const isLoadingEdit = isEdit && (editDetailQuery.isLoading || !formInitialized)
-  const isSecretariat =
-    normalizeVehicleDesignatedType(form.designationType) === 'SECRETARIAT'
+  const omitsOfficial = designatedTypeOmitsOfficial(form.designationType)
 
   return (
     <Dialog open={open} onOpenChange={(next) => !next && closeDialog()}>
@@ -302,15 +300,14 @@ export function AssignDesignatedVehicleDialog({
                 id="designated-vehicle-designation-type"
                 value={form.designationType}
                 onChange={(designationType) => {
-                  const secretariat =
-                    normalizeVehicleDesignatedType(designationType) === 'SECRETARIAT'
-                  if (secretariat) setCidInput('')
+                  const nextOmitsOfficial = designatedTypeOmitsOfficial(designationType)
+                  if (nextOmitsOfficial) setCidInput('')
                   setForm((prev) => ({
                     ...prev,
                     designationType,
-                    officialCid: secretariat ? '' : prev.officialCid,
-                    officialName: secretariat ? '' : prev.officialName,
-                    designation: secretariat ? '' : prev.designation,
+                    officialCid: nextOmitsOfficial ? '' : prev.officialCid,
+                    officialName: nextOmitsOfficial ? '' : prev.officialName,
+                    designation: nextOmitsOfficial ? '' : prev.designation,
                   }))
                 }}
                 options={usageTypeOptions}
@@ -377,7 +374,7 @@ export function AssignDesignatedVehicleDialog({
               />
             </div>
 
-            {isSecretariat ? null : (
+            {omitsOfficial ? null : (
             <>
             <div className="space-y-2 md:col-span-2">
               <Label htmlFor="designated-vehicle-cid">

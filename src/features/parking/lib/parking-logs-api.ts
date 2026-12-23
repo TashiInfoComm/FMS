@@ -36,6 +36,8 @@ export type ParkingClaimRow = {
   status: ParkingClaimStatus
   currentLevelCode?: string
   currentLevelName?: string
+  /** Destination label from `current_level.skippable_next.skip_to`. */
+  skipToName?: string
   channel?: string
   designationType?: string
   driverName?: string
@@ -43,6 +45,8 @@ export type ParkingClaimRow = {
   departmentName?: string
   divisionName?: string
   subDivisionName?: string
+  /** Accountant payment reference from `payment_instruction_no`. */
+  paymentInstructionNo?: string
   logs: ParkingLogListRow[]
 }
 
@@ -473,6 +477,19 @@ function pickCurrentLevelCode(record: ApiRecord): string {
   return pickScalar(record, ['current_level_code', 'currentLevelCode'])
 }
 
+function pickSkipToName(record: ApiRecord): string {
+  const currentLevel = record.current_level ?? record.currentLevel
+  if (!currentLevel || typeof currentLevel !== 'object' || Array.isArray(currentLevel)) return ''
+
+  const skippableNext =
+    (currentLevel as ApiRecord).skippable_next ?? (currentLevel as ApiRecord).skippableNext
+  if (!skippableNext || typeof skippableNext !== 'object' || Array.isArray(skippableNext)) return ''
+
+  const skipTo = (skippableNext as ApiRecord).skip_to ?? (skippableNext as ApiRecord).skipTo
+  if (!skipTo || typeof skipTo !== 'object' || Array.isArray(skipTo)) return ''
+  return pickScalar(skipTo as ApiRecord, ['name', 'label', 'title'])
+}
+
 function toMonthLabel(monthKey: string): string {
   const [yearText, monthText] = monthKey.split('-')
   const year = Number(yearText)
@@ -557,6 +574,7 @@ function mapParkingClaimRow(record: ApiRecord): ParkingClaimRow | null {
     status: normalizeParkingClaimStatus(record.status),
     currentLevelCode: pickCurrentLevelCode(record) || undefined,
     currentLevelName: pickCurrentLevelName(record) || undefined,
+    skipToName: pickSkipToName(record) || undefined,
     channel,
     designationType: designationType || undefined,
     driverName: pickDriverName(record) || undefined,
@@ -573,6 +591,8 @@ function mapParkingClaimRow(record: ApiRecord): ParkingClaimRow | null {
         ['sub_division', 'subDivision'],
         ['sub_division_name', 'subDivisionName'],
       ) || undefined,
+    paymentInstructionNo:
+      pickScalar(record, ['payment_instruction_no', 'paymentInstructionNo']) || undefined,
     logs: logs.sort((a, b) => b.date.localeCompare(a.date)),
   }
 }
@@ -891,6 +911,10 @@ export type ParkingClaimDecideAction = 'APPROVE' | 'REJECT'
 export type ParkingClaimDecideInput = {
   action: ParkingClaimDecideAction
   remarks: string
+  /** When true, the claim skips the next approval level. Remarks are required. */
+  skip_next?: boolean
+  /** Accountant payment reference, sent only when marking a claim paid. */
+  payment_instruction_no?: string
 }
 
 export async function decideParkingClaim(
@@ -900,9 +924,24 @@ export async function decideParkingClaim(
   const trimmed = claimId.trim()
   if (!trimmed) throw new Error('Claim id is required')
 
+  const remarks = input.remarks.trim()
+  if (input.skip_next && !remarks) throw new Error('Remarks are required')
+
+  const paymentInstructionNumber = input.payment_instruction_no?.trim() ?? ''
+  if (input.payment_instruction_no !== undefined && !paymentInstructionNumber) {
+    throw new Error('Payment instruction number is required')
+  }
+
+  const body: ParkingClaimDecideInput = {
+    action: input.action,
+    remarks,
+  }
+  if (input.skip_next) body.skip_next = true
+  if (paymentInstructionNumber) body.payment_instruction_no = paymentInstructionNumber
+
   return apiClient<unknown>(`/parking/claims/${encodeURIComponent(trimmed)}/decide`, {
     method: 'POST',
-    body: JSON.stringify(input),
+    body: JSON.stringify(body),
   })
 }
 

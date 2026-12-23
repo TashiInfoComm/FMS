@@ -1,25 +1,23 @@
-import { GoogleMap, Marker, useJsApiLoader } from '@react-google-maps/api'
-import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
+import { divIcon, type DivIcon, type LatLngExpression } from 'leaflet'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { Marker, useMap, useMapEvents } from 'react-leaflet'
 
-import { getGoogleMapsApiKey } from '@/features/emergency-vehicle/lib/emergency-broadcast-ui'
+import { GpsMapFrame } from '@/features/vehicles/components/gps/GpsMapChrome'
+import { OsmMap } from '@/features/vehicles/components/gps/OsmMap'
 import { cn } from '@/lib/utils'
 
 /** Fallback map center (Thimphu) when geolocation is unavailable. */
 const DEFAULT_CENTER = { lat: 27.4728, lng: 89.6393 }
+const PICK_ZOOM = 15
+const PIN_ZOOM = 16
 
-const MAP_CONTAINER_STYLE: CSSProperties = {
-  width: '100%',
-  height: '300px',
-}
-
-const MAP_OPTIONS: google.maps.MapOptions = {
-  disableDefaultUI: false,
-  zoomControl: true,
-  mapTypeControl: false,
-  streetViewControl: false,
-  fullscreenControl: true,
-  clickableIcons: true,
-}
+export const emergencyLocationPinIcon: DivIcon = divIcon({
+  className: 'fms-gps-pin',
+  html: '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="42" viewBox="0 0 32 42" aria-hidden="true"><path fill="#1d4ed8" stroke="#ffffff" stroke-width="2" d="M16 1.8C8.6 1.8 2.6 7.6 2.6 14.8 2.6 24 16 40.2 16 40.2S29.4 24 29.4 14.8C29.4 7.6 23.4 1.8 16 1.8z"/><circle cx="16" cy="14.6" r="5" fill="#ffffff"/></svg>',
+  iconSize: [32, 42],
+  iconAnchor: [16, 40],
+  popupAnchor: [0, -36],
+})
 
 type EmergencyLocationMapPickerProps = {
   address: string
@@ -39,6 +37,31 @@ function formatLatLng(lat: number, lng: number): string {
   return `${lat.toFixed(5)}, ${lng.toFixed(5)}`
 }
 
+function toLatLng(lat: number, lng: number): LatLngExpression {
+  return [lat, lng]
+}
+
+export function FollowMapCenter({ center, zoom }: { center: LatLngExpression; zoom: number }) {
+  const map = useMap()
+  const last = useRef('')
+  useEffect(() => {
+    const key = `${Array.isArray(center) ? center.join(',') : String(center)}:${zoom}`
+    if (last.current === key) return
+    last.current = key
+    map.setView(center, zoom)
+  }, [center, map, zoom])
+  return null
+}
+
+function MapClickCapture({ onPick }: { onPick: (lat: number, lng: number) => void }) {
+  useMapEvents({
+    click(event) {
+      onPick(event.latlng.lat, event.latlng.lng)
+    },
+  })
+  return null
+}
+
 export function EmergencyLocationMapPicker({
   address,
   latitude,
@@ -47,16 +70,10 @@ export function EmergencyLocationMapPicker({
   onChange,
   className,
 }: EmergencyLocationMapPickerProps) {
-  const apiKey = getGoogleMapsApiKey()
-  const { isLoaded, loadError } = useJsApiLoader({
-    id: 'fms-emergency-google-maps',
-    googleMapsApiKey: apiKey,
-  })
-
-  const geocoderRef = useRef<google.maps.Geocoder | null>(null)
   const hasUserPinRef = useRef(latitude != null && longitude != null)
-  const [mapCenter, setMapCenter] = useState(DEFAULT_CENTER)
-  const [isGeocoding, setIsGeocoding] = useState(false)
+  const [mapCenter, setMapCenter] = useState(
+    latitude != null && longitude != null ? { lat: latitude, lng: longitude } : DEFAULT_CENTER,
+  )
   const addressRef = useRef(address)
   addressRef.current = address
 
@@ -85,125 +102,51 @@ export function EmergencyLocationMapPicker({
     )
   }, [])
 
-  useEffect(() => {
-    if (isLoaded && !geocoderRef.current) {
-      geocoderRef.current = new google.maps.Geocoder()
-    }
-  }, [isLoaded])
-
   const applyPin = useCallback(
     (lat: number, lng: number) => {
       hasUserPinRef.current = true
-      if (!syncAddress) {
-        onChange({
-          address: addressRef.current,
-          latitude: lat,
-          longitude: lng,
-        })
-        return
-      }
-
-      if (!geocoderRef.current) {
-        onChange({
-          address: addressRef.current.trim() || formatLatLng(lat, lng),
-          latitude: lat,
-          longitude: lng,
-        })
-        return
-      }
-
-      setIsGeocoding(true)
-      geocoderRef.current.geocode({ location: { lat, lng } }, (results, status) => {
-        setIsGeocoding(false)
-        if (status === 'OK' && results?.[0]?.formatted_address) {
-          onChange({
-            address: results[0].formatted_address,
-            latitude: lat,
-            longitude: lng,
-          })
-          return
-        }
-        onChange({
-          address: addressRef.current.trim() || formatLatLng(lat, lng),
-          latitude: lat,
-          longitude: lng,
-        })
+      const typed = addressRef.current
+      onChange({
+        address: syncAddress ? typed.trim() || formatLatLng(lat, lng) : typed,
+        latitude: lat,
+        longitude: lng,
       })
     },
     [onChange, syncAddress],
   )
 
   const handleMapClick = useCallback(
-    (event: google.maps.MapMouseEvent) => {
-      const latLng = event.latLng
-      if (!latLng) return
-      const lat = latLng.lat()
-      const lng = latLng.lng()
+    (lat: number, lng: number) => {
       setMapCenter({ lat, lng })
       applyPin(lat, lng)
     },
     [applyPin],
   )
 
-  if (!apiKey) {
-    return (
-      <div
-        className={cn(
-          'rounded-lg border border-dashed border-[var(--fms-strokes)] bg-[#fafafa] p-4 text-sm text-[var(--fms-text-subheading)]',
-          className,
-        )}
-      >
-        Google Maps API key is missing. Set <code className="text-xs">VITE_MAP_API_KEY</code> in
-        your <code className="text-xs">.env</code> file.
-      </div>
-    )
-  }
-
-  if (loadError) {
-    return (
-      <div
-        className={cn(
-          'rounded-lg border border-[var(--fms-error-border)] bg-[var(--fms-error-fill)] p-4 text-sm text-[var(--fms-error-text)]',
-          className,
-        )}
-      >
-        Failed to load Google Maps. Check the API key and Maps JavaScript API access.
-      </div>
-    )
-  }
-
   const markerPosition =
     latitude != null && longitude != null ? { lat: latitude, lng: longitude } : null
+  const viewCenter = toLatLng(mapCenter.lat, mapCenter.lng)
+  const viewZoom = markerPosition ? PIN_ZOOM : PICK_ZOOM
 
   return (
     <div className={cn('space-y-2', className)}>
-      <div className="overflow-hidden rounded-lg border border-[var(--fms-strokes)]">
-        {!isLoaded ? (
-          <div
-            className="flex items-center justify-center bg-[#f6f6f7] text-sm text-[var(--fms-text-subheading)]"
-            style={MAP_CONTAINER_STYLE}
-          >
-            Loading map…
-          </div>
-        ) : (
-          <GoogleMap
-            mapContainerStyle={MAP_CONTAINER_STYLE}
-            center={mapCenter}
-            zoom={markerPosition ? 16 : 15}
-            options={MAP_OPTIONS}
-            onClick={handleMapClick}
-          >
-            {markerPosition ? <Marker position={markerPosition} /> : null}
-          </GoogleMap>
-        )}
-      </div>
+      <GpsMapFrame className="h-[320px]">
+        <OsmMap center={viewCenter} zoom={viewZoom}>
+          <FollowMapCenter center={viewCenter} zoom={viewZoom} />
+          <MapClickCapture onPick={handleMapClick} />
+          {markerPosition ? (
+            <Marker
+              position={toLatLng(markerPosition.lat, markerPosition.lng)}
+              icon={emergencyLocationPinIcon}
+            />
+          ) : null}
+        </OsmMap>
+      </GpsMapFrame>
 
       <p className="text-xs text-[var(--fms-text-subheading)]">
-        {isGeocoding
-          ? 'Resolving location…'
-          : markerPosition
-            ? `Selected: ${formatLatLng(markerPosition.lat, markerPosition.lng)}. Click the map to move the pin.`
-            : 'Click the map to set latitude and longitude.'}
+        {markerPosition
+          ? `Selected: ${formatLatLng(markerPosition.lat, markerPosition.lng)}. Click the map to move the pin.`
+          : 'Click the map to set latitude and longitude.'}
       </p>
     </div>
   )

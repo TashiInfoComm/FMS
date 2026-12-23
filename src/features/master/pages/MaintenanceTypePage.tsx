@@ -244,16 +244,15 @@ export function MaintenanceTypePage() {
 
   const onDetail = (row: MaintenanceTypeRow) => {
     if (!crud.canRead) return
-    if (!row.code) {
-      showErrorToast('Missing code for problem category list')
+    if (!row.id) {
+      showErrorToast('Missing maintenance type id for service and parts list')
       return
     }
     const params = new URLSearchParams()
-    if (row.id) params.set('maintenanceTypeId', row.id)
     if (row.name) params.set('name', row.name)
     const query = params.toString()
     navigate(
-      `/master/maintenance-type/${encodeURIComponent(row.code)}/problem-categories${query ? `?${query}` : ''}`,
+      `/master/maintenance-type/${encodeURIComponent(row.id)}/service-parts${query ? `?${query}` : ''}`,
     )
   }
 
@@ -495,7 +494,7 @@ export function MaintenanceTypePage() {
                       <td className="px-4 py-3">
                         <div className={rowActionsContainerClassName}>
                           <DetailRowActionButton
-                            tooltip="View Problem Category"
+                            tooltip="View service and parts"
                             type="button"
                             disabled={!crud.canRead}
                             onClick={() => onDetail(row)}

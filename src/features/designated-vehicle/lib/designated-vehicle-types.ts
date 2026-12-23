@@ -40,6 +40,17 @@ export function normalizeVehicleDesignatedType(value: string): string {
   return isVehicleDesignatedType(normalized) ? normalized : value.trim()
 }
 
+const DESIGNATED_TYPES_WITHOUT_OFFICIAL = new Set<string>([
+  'SECRETARIAT',
+  'PROTOCOL',
+  'UTILITY',
+])
+
+/** Utility, Protocol, and Secretariat assignments do not capture an official. */
+export function designatedTypeOmitsOfficial(value: string): boolean {
+  return DESIGNATED_TYPES_WITHOUT_OFFICIAL.has(normalizeVehicleDesignatedType(value))
+}
+
 export function vehicleDesignatedTypeLabel(value: string): string {
   const normalized = normalizeVehicleDesignatedType(value)
   return (

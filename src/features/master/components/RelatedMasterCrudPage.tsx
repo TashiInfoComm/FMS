@@ -1,57 +1,93 @@
-/**
- * Route: `/master/maintenance-type/:maintenanceTypeCode/problem-categories`.
- * Lists problem categories for one maintenance type and supports CRUD via problem-categories API.
- */
 import { useMemo, useState } from 'react'
-import { useParams, useSearchParams } from 'react-router-dom'
 import { Plus, Search } from 'lucide-react'
-import { useForm } from 'react-hook-form'
+import { Controller, useForm } from 'react-hook-form'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { apiDelete, apiGet, apiPost, apiPut } from '@/services/apiClient'
 import { DeleteDialog } from '@/shared/components/DeleteDialog'
-import { BackToListButton } from '@/shared/components/BackToListButton'
 import { PageHeader } from '@/shared/components/PageHeader'
+import { SearchableAutocomplete } from '@/shared/components/SearchableAutocomplete'
 import {
   DeleteRowActionButton,
   EditRowActionButton,
   rowActionsContainerClassName,
 } from '@/shared/components/TableRowActionButtons'
 import { TablePagination } from '@/shared/components/TablePagination'
-import { applyPagination } from '@/shared/utils/pagination'
 import { useRouteCrudPermissions } from '@/shared/hooks/useRouteCrudPermissions'
 import { showErrorToast, showSuccessToast } from '@/shared/lib/toast'
+import { applyPagination } from '@/shared/utils/pagination'
 
 type ApiRecord = Record<string, unknown>
+
 type FormValues = {
   code: string
   name: string
   description: string
+  relatedId: string
 }
-type ProblemCategoryRow = {
+
+type MasterRow = {
   serialNo: number
-  id: string
   code: string
   name: string
   description: string
+  relatedId: string
+  relatedName: string
   active: boolean
+}
+
+export type RelatedMasterOption = {
+  value: string
+  label: string
+}
+
+export type RelatedMasterCrudConfig = {
+  title: string
+  subtitle: string
+  /** Sidebar route used for CRUD permissions, e.g. `/master/workshops`. */
+  route: string
+  /** API collection path without query string, e.g. `/master/workshops`. */
+  apiPath: string
+  queryKey: string
+  entityLabel: string
+  relatedLabel: string
+  relatedColumn: string
+  relatedField: string
+  relatedObjectKeys: string[]
+  relatedIdKeys: string[]
+  fetchOptions: () => Promise<RelatedMasterOption[]>
 }
 
 function toText(value: unknown) {
   return typeof value === 'string' ? value : ''
 }
 
+function toId(value: unknown) {
+  if (typeof value === 'number' && Number.isFinite(value)) return String(value)
+  return typeof value === 'string' ? value.trim() : ''
+}
+
 function toArray(payload: unknown): ApiRecord[] {
-  if (Array.isArray(payload)) return payload.filter((item): item is ApiRecord => !!item && typeof item === 'object')
+  if (Array.isArray(payload)) {
+    return payload.filter((item): item is ApiRecord => !!item && typeof item === 'object')
+  }
   if (!payload || typeof payload !== 'object') return []
   const root = payload as Record<string, unknown>
-  const candidates = [root.items, root.results, root.data, (root.data as Record<string, unknown> | undefined)?.items]
+  const data = root.data
+  const nested = data && typeof data === 'object' && !Array.isArray(data) ? (data as Record<string, unknown>) : undefined
+  const candidates = [root.items, root.results, root.data, nested?.items, nested?.results]
   for (const candidate of candidates) {
     if (Array.isArray(candidate)) {
       return candidate.filter((item): item is ApiRecord => !!item && typeof item === 'object')
@@ -60,99 +96,128 @@ function toArray(payload: unknown): ApiRecord[] {
   return []
 }
 
-function recordId(record: ApiRecord) {
-  return record.id != null && String(record.id).trim() !== '' ? String(record.id) : ''
+function nestedRecord(value: unknown): ApiRecord | null {
+  if (value && typeof value === 'object' && !Array.isArray(value)) return value as ApiRecord
+  return null
 }
 
-function mapRows(records: ApiRecord[], serialStart: number): ProblemCategoryRow[] {
-  return records.map((record, index) => ({
-    serialNo: serialStart + index + 1,
-    id: recordId(record),
-    code: toText(record.code),
-    name: toText(record.name),
-    description: toText(record.description) || '-',
-    active: typeof record.active === 'boolean' ? record.active : record.active === 1 || record.active === '1',
-  }))
+function readRelated(record: ApiRecord, objectKeys: string[], idKeys: string[]) {
+  for (const key of objectKeys) {
+    const nested = nestedRecord(record[key])
+    if (!nested) continue
+    const id = toId(nested.id)
+    const name = toText(nested.name).trim()
+    if (id || name) return { id, name }
+  }
+  for (const key of idKeys) {
+    const id = toId(record[key])
+    if (id) return { id, name: '' }
+  }
+  return { id: '', name: '' }
+}
+
+function readActive(record: ApiRecord) {
+  return typeof record.active === 'boolean'
+    ? record.active
+    : record.active === 1 || record.active === '1'
+}
+
+function mapRows(
+  records: ApiRecord[],
+  serialStart: number,
+  config: RelatedMasterCrudConfig,
+): MasterRow[] {
+  return records.map((record, index) => {
+    const related = readRelated(record, config.relatedObjectKeys, config.relatedIdKeys)
+    return {
+      serialNo: serialStart + index + 1,
+      code: toText(record.code),
+      name: toText(record.name),
+      description: toText(record.description) || '-',
+      relatedId: related.id,
+      relatedName: related.name,
+      active: readActive(record),
+    }
+  })
 }
 
 function emptyValues(): FormValues {
-  return { code: '', name: '', description: '' }
+  return { code: '', name: '', description: '', relatedId: '' }
 }
 
-function listPath(maintenanceTypeCode: string, search: string, page: number, pageSize: number) {
-  const q = encodeURIComponent(search.trim())
-  return `/master/problem-categories/by-maintenance-type/${encodeURIComponent(maintenanceTypeCode)}?page=${page}&page_size=${pageSize}&search=${q}&sort_by=name&sort_order=asc`
+function listPath(apiPath: string, search: string, page: number, pageSize: number) {
+  const params = new URLSearchParams({
+    page: String(page),
+    page_size: String(pageSize),
+    code: '',
+    search: search.trim(),
+    sort_by: 'name',
+    sort_order: 'asc',
+  })
+  return `${apiPath}?${params.toString()}`
 }
 
-function buildPayload(raw: FormValues, maintenanceTypeId: string) {
+function buildPayload(raw: FormValues, relatedField: string, active: boolean) {
   return {
     code: raw.code.trim(),
     name: raw.name.trim(),
     description: raw.description.trim(),
     display_order: 1,
-    active: true,
-    maintenance_type_id: maintenanceTypeId,
+    active,
+    [relatedField]: raw.relatedId.trim(),
   }
 }
 
-function buildStatusPayload(row: ProblemCategoryRow, active: boolean, maintenanceTypeId: string) {
+function buildStatusPayload(row: MasterRow, relatedField: string, active: boolean) {
   return {
     code: row.code.trim(),
     name: row.name.trim(),
     description: (row.description === '-' ? '' : row.description).trim(),
     display_order: 1,
     active,
-    maintenance_type_id: maintenanceTypeId,
+    [relatedField]: row.relatedId,
   }
 }
 
-export function MaintenanceProblemCategory() {
-  const { maintenanceTypeCode = '' } = useParams()
-  const [searchParams] = useSearchParams()
-  const maintenanceTypeName = searchParams.get('name') ?? ''
-  const maintenanceTypeIdFromQuery = searchParams.get('maintenanceTypeId') ?? ''
-
+export function RelatedMasterCrudPage({ config }: { config: RelatedMasterCrudConfig }) {
   const [search, setSearch] = useState('')
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(10)
   const [dialogOpen, setDialogOpen] = useState(false)
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [editingCode, setEditingCode] = useState<string | null>(null)
+  const [editingActive, setEditingActive] = useState(true)
   const [selectedDeleteCode, setSelectedDeleteCode] = useState<string | null>(null)
   const queryClient = useQueryClient()
-  const { register, handleSubmit, reset, formState } = useForm<FormValues>({
+  const { register, handleSubmit, reset, formState, control } = useForm<FormValues>({
     defaultValues: emptyValues(),
   })
+  const crud = useRouteCrudPermissions(config.route)
 
-  const crud = useRouteCrudPermissions('/master/maintenance-type')
-
-  const maintenanceTypeQuery = useQuery({
-    queryKey: ['master-maintenance-type-detail', maintenanceTypeCode],
-    enabled: !maintenanceTypeIdFromQuery && maintenanceTypeCode !== '',
-    queryFn: async () => {
-      const payload = await apiGet<unknown>(
-        `/master/maintenance-types/${encodeURIComponent(maintenanceTypeCode)}`,
-      )
-      if (!payload || typeof payload !== 'object') return { id: '' }
-      const root = payload as Record<string, unknown>
-      const data =
-        root.data && typeof root.data === 'object' ? (root.data as Record<string, unknown>) : root
-      return { id: recordId(data) }
-    },
+  const optionsQuery = useQuery({
+    queryKey: [config.queryKey, 'options'],
+    queryFn: config.fetchOptions,
+    staleTime: 60_000,
   })
 
-  const maintenanceTypeId = maintenanceTypeIdFromQuery || maintenanceTypeQuery.data?.id || ''
+  const optionLabelById = useMemo(() => {
+    const labels = new Map<string, string>()
+    for (const option of optionsQuery.data ?? []) labels.set(option.value, option.label)
+    return labels
+  }, [optionsQuery.data])
 
   const listQuery = useQuery({
-    queryKey: ['master-problem-categories', maintenanceTypeCode, search, page, pageSize],
-    enabled: maintenanceTypeCode !== '',
+    queryKey: [config.queryKey, search, page, pageSize],
     queryFn: async () => {
-      const payload = await apiGet<unknown>(listPath(maintenanceTypeCode, search, page, pageSize))
+      const payload = await apiGet<unknown>(listPath(config.apiPath, search, page, pageSize))
       const records = toArray(payload)
-      const paged = applyPagination(payload, records, page, pageSize, { page, pageSize, pageLength: records.length })
-      const rows = mapRows(paged.rows, paged.serialBase)
+      const paged = applyPagination(payload, records, page, pageSize, {
+        page,
+        pageSize,
+        pageLength: records.length,
+      })
       return {
-        rows,
+        rows: mapRows(paged.rows, paged.serialBase, config),
         totalCount: paged.totalCount,
         totalPages: paged.totalPages,
         effectivePageSize: paged.effectivePageSize,
@@ -162,43 +227,45 @@ export function MaintenanceProblemCategory() {
 
   const createMutation = useMutation({
     mutationFn: (payload: Record<string, string | number | boolean>) =>
-      apiPost<unknown, Record<string, string | number | boolean>>('/master/problem-categories', payload),
+      apiPost<unknown, Record<string, string | number | boolean>>(config.apiPath, payload),
     onSuccess: () => {
-      showSuccessToast('Problem category created successfully')
-      queryClient.invalidateQueries({ queryKey: ['master-problem-categories'] })
+      showSuccessToast(`${config.entityLabel} created successfully`)
+      void queryClient.invalidateQueries({ queryKey: [config.queryKey] })
     },
     onError: (error) => {
-      const message = error instanceof Error ? error.message : 'Failed to create problem category'
-      showErrorToast(message)
+      showErrorToast(error instanceof Error ? error.message : `Failed to create ${config.entityLabel.toLowerCase()}`)
     },
   })
 
   const updateMutation = useMutation({
-    mutationFn: ({ code, payload }: { code: string; payload: Record<string, string | number | boolean> }) =>
+    mutationFn: ({
+      code,
+      payload,
+    }: {
+      code: string
+      payload: Record<string, string | number | boolean>
+    }) =>
       apiPut<unknown, Record<string, string | number | boolean>>(
-        `/master/problem-categories/${encodeURIComponent(code)}`,
+        `${config.apiPath}/${encodeURIComponent(code)}`,
         payload,
       ),
     onSuccess: () => {
-      showSuccessToast('Problem category updated successfully')
-      queryClient.invalidateQueries({ queryKey: ['master-problem-categories'] })
+      showSuccessToast(`${config.entityLabel} updated successfully`)
+      void queryClient.invalidateQueries({ queryKey: [config.queryKey] })
     },
     onError: (error) => {
-      const message = error instanceof Error ? error.message : 'Failed to update problem category'
-      showErrorToast(message)
+      showErrorToast(error instanceof Error ? error.message : `Failed to update ${config.entityLabel.toLowerCase()}`)
     },
   })
 
   const deleteMutation = useMutation({
-    mutationFn: (code: string) =>
-      apiDelete<unknown>(`/master/problem-categories/${encodeURIComponent(code)}`),
+    mutationFn: (code: string) => apiDelete<unknown>(`${config.apiPath}/${encodeURIComponent(code)}`),
     onSuccess: () => {
-      showSuccessToast('Problem category deleted successfully')
-      queryClient.invalidateQueries({ queryKey: ['master-problem-categories'] })
+      showSuccessToast(`${config.entityLabel} deleted successfully`)
+      void queryClient.invalidateQueries({ queryKey: [config.queryKey] })
     },
     onError: (error) => {
-      const message = error instanceof Error ? error.message : 'Failed to delete problem category'
-      showErrorToast(message)
+      showErrorToast(error instanceof Error ? error.message : `Failed to delete ${config.entityLabel.toLowerCase()}`)
     },
   })
 
@@ -207,100 +274,79 @@ export function MaintenanceProblemCategory() {
   const effectivePageSize = listQuery.data?.effectivePageSize ?? pageSize
   const totalPages = listQuery.data?.totalPages ?? Math.max(1, Math.ceil(totalCount / effectivePageSize))
   const isSubmitting = createMutation.isPending || updateMutation.isPending
-  const displayName = maintenanceTypeName || maintenanceTypeCode || '—'
+  const relatedOptions = (optionsQuery.data ?? []).map((option) => ({
+    value: option.value,
+    label: option.label,
+    searchText: option.label,
+  }))
+
+  const relatedName = (row: MasterRow) =>
+    row.relatedName || optionLabelById.get(row.relatedId) || '-'
 
   const onCreateOpen = () => {
     if (!crud.canCreate) return
-    if (!maintenanceTypeId) {
-      showErrorToast('Missing maintenance type id for problem category create')
-      return
-    }
     setEditingCode(null)
+    setEditingActive(true)
     reset(emptyValues())
     setDialogOpen(true)
   }
 
-  const onEdit = (row: ProblemCategoryRow) => {
+  const onEdit = (row: MasterRow) => {
     if (!crud.canUpdate) return
     if (!row.code) {
-      showErrorToast('Missing code for problem category update')
+      showErrorToast(`Missing code for ${config.entityLabel.toLowerCase()} update`)
       return
     }
     setEditingCode(row.code)
+    setEditingActive(row.active)
     reset({
       code: row.code,
       name: row.name,
       description: row.description === '-' ? '' : row.description,
+      relatedId: row.relatedId,
     })
     setDialogOpen(true)
   }
 
-  const onDeleteRequest = (row: ProblemCategoryRow) => {
+  const onDeleteRequest = (row: MasterRow) => {
     if (!crud.canDelete) return
     if (!row.code) {
-      showErrorToast('Missing code for problem category delete')
+      showErrorToast(`Missing code for ${config.entityLabel.toLowerCase()} delete`)
       return
     }
     setSelectedDeleteCode(row.code)
     setDeleteOpen(true)
   }
 
-  const onConfirmDelete = () => {
-    if (!crud.canDelete) return
-    if (!selectedDeleteCode) return
-    deleteMutation.mutate(selectedDeleteCode)
-    setSelectedDeleteCode(null)
-  }
-
   const onSubmit = (raw: FormValues) => {
-    if (!raw.code.trim() || !raw.name.trim() || !raw.description.trim()) return
-    if (!maintenanceTypeId) {
-      showErrorToast('Missing maintenance type id for problem category save')
-      return
-    }
-
+    if (!raw.code.trim() || !raw.name.trim() || !raw.description.trim() || !raw.relatedId.trim()) return
     if (editingCode && !crud.canUpdate) return
     if (!editingCode && !crud.canCreate) return
 
-    const payload = buildPayload(raw, maintenanceTypeId)
-
-    if (editingCode) {
-      updateMutation.mutate({ code: editingCode, payload })
-    } else {
-      createMutation.mutate(payload)
-    }
+    const payload = buildPayload(raw, config.relatedField, editingCode ? editingActive : true)
+    if (editingCode) updateMutation.mutate({ code: editingCode, payload })
+    else createMutation.mutate(payload)
     setDialogOpen(false)
     setEditingCode(null)
     reset(emptyValues())
   }
 
-  const onToggleStatus = (row: ProblemCategoryRow, checked: boolean) => {
+  const onToggleStatus = (row: MasterRow, checked: boolean) => {
     if (!crud.canUpdate) return
-    if (!row.code) {
-      showErrorToast('Missing code for problem category status update')
+    if (!row.code || !row.relatedId) {
+      showErrorToast(`Missing data for ${config.entityLabel.toLowerCase()} status update`)
       return
     }
-    if (!maintenanceTypeId) {
-      showErrorToast('Missing maintenance type id for problem category status update')
-      return
-    }
-    updateMutation.mutate({ code: row.code, payload: buildStatusPayload(row, checked, maintenanceTypeId) })
+    updateMutation.mutate({
+      code: row.code,
+      payload: buildStatusPayload(row, config.relatedField, checked),
+    })
   }
 
   return (
     <section className="space-y-5">
-      <BackToListButton to="/master/maintenance-type" />
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <PageHeader
-          title="Problem Category"
-          subtitle={
-            <>
-              Problem categories for{' '}
-              <span className="font-semibold text-[var(--fms-text-header)]">{displayName}</span>
-              {' '}maintenance type
-            </>
-          }
-        />
+        <PageHeader title={config.title} subtitle={config.subtitle} />
         <Dialog
           open={dialogOpen}
           onOpenChange={(open) => {
@@ -316,7 +362,6 @@ export function MaintenanceProblemCategory() {
               type="button"
               className="w-full bg-[var(--fms-button)] hover:bg-[var(--fms-button-hover)] sm:w-auto"
               onClick={onCreateOpen}
-              disabled={!maintenanceTypeId}
             >
               <Plus className="mr-1 h-4 w-4" />
               Add New
@@ -325,38 +370,33 @@ export function MaintenanceProblemCategory() {
           <DialogContent className="max-w-md">
             <DialogHeader>
               <DialogTitle>
-                {editingCode
-                  ? `Update Problem Category for ${displayName}`
-                  : `Add Problem Category for ${displayName}`}
+                {editingCode ? `Update ${config.entityLabel}` : `Add New ${config.entityLabel}`}
               </DialogTitle>
             </DialogHeader>
-
             <form className="space-y-3 py-1" onSubmit={handleSubmit(onSubmit)} noValidate>
               <div className="space-y-2">
-                <Label htmlFor="code">
+                <Label htmlFor={`${config.queryKey}-code`}>
                   Code <span className="text-[var(--fms-delete)]">*</span>
                 </Label>
                 <Input
-                  id="code"
+                  id={`${config.queryKey}-code`}
                   {...register('code', {
                     required: 'Code is required',
                     validate: (value) => value.trim() !== '' || 'Code cannot be empty',
                   })}
                   placeholder="Enter code"
-                  disabled={Boolean(editingCode)}
                   aria-invalid={formState.errors.code ? true : undefined}
                 />
                 {formState.errors.code?.message ? (
                   <p className="text-xs text-[var(--fms-delete)]">{formState.errors.code.message}</p>
                 ) : null}
               </div>
-
               <div className="space-y-2">
-                <Label htmlFor="name">
+                <Label htmlFor={`${config.queryKey}-name`}>
                   Name <span className="text-[var(--fms-delete)]">*</span>
                 </Label>
                 <Input
-                  id="name"
+                  id={`${config.queryKey}-name`}
                   {...register('name', {
                     required: 'Name is required',
                     validate: (value) => value.trim() !== '' || 'Name cannot be empty',
@@ -368,13 +408,49 @@ export function MaintenanceProblemCategory() {
                   <p className="text-xs text-[var(--fms-delete)]">{formState.errors.name.message}</p>
                 ) : null}
               </div>
-
               <div className="space-y-2">
-                <Label htmlFor="description">
+                <Label htmlFor={`${config.queryKey}-related`}>
+                  {config.relatedLabel} <span className="text-[var(--fms-delete)]">*</span>
+                </Label>
+                <Controller
+                  name="relatedId"
+                  control={control}
+                  rules={{ required: `${config.relatedLabel} is required` }}
+                  render={({ field }) => (
+                    <SearchableAutocomplete
+                      id={`${config.queryKey}-related`}
+                      value={field.value}
+                      onChange={field.onChange}
+                      options={relatedOptions}
+                      loading={optionsQuery.isLoading}
+                      error={Boolean(formState.errors.relatedId)}
+                      placeholder={
+                        optionsQuery.isLoading
+                          ? `Loading ${config.relatedLabel.toLowerCase()}…`
+                          : `Select ${config.relatedLabel.toLowerCase()}`
+                      }
+                      searchPlaceholder="Type to search…"
+                      emptyMessage={`No ${config.relatedLabel.toLowerCase()} found.`}
+                    />
+                  )}
+                />
+                {formState.errors.relatedId?.message ? (
+                  <p className="text-xs text-[var(--fms-delete)]">{formState.errors.relatedId.message}</p>
+                ) : null}
+                {optionsQuery.isError ? (
+                  <p className="text-xs text-[var(--fms-delete)]">
+                    {optionsQuery.error instanceof Error
+                      ? optionsQuery.error.message
+                      : `Could not load ${config.relatedLabel.toLowerCase()}.`}
+                  </p>
+                ) : null}
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor={`${config.queryKey}-description`}>
                   Description <span className="text-[var(--fms-delete)]">*</span>
                 </Label>
                 <textarea
-                  id="description"
+                  id={`${config.queryKey}-description`}
                   {...register('description', {
                     required: 'Description is required',
                     validate: (value) => value.trim() !== '' || 'Description cannot be empty',
@@ -387,7 +463,6 @@ export function MaintenanceProblemCategory() {
                   <p className="text-xs text-[var(--fms-delete)]">{formState.errors.description.message}</p>
                 ) : null}
               </div>
-
               <DialogFooter>
                 <Button type="button" variant="outline" onClick={() => setDialogOpen(false)}>
                   Cancel
@@ -406,7 +481,6 @@ export function MaintenanceProblemCategory() {
 
       <Card className="rounded-xl border border-[var(--fms-strokes)] bg-white p-2 sm:p-4">
         <CardContent className="space-y-4 p-0">
-
           <div className="flex justify-end">
             <div className="relative w-full max-w-sm">
               <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-[var(--fms-text-subheading)]" />
@@ -416,7 +490,7 @@ export function MaintenanceProblemCategory() {
                   setSearch(event.target.value)
                   setPage(1)
                 }}
-                placeholder="Search problem category..."
+                placeholder={`Search ${config.entityLabel.toLowerCase()}...`}
                 className="pl-9"
               />
             </div>
@@ -426,7 +500,7 @@ export function MaintenanceProblemCategory() {
             <table className="min-w-full text-sm">
               <thead className="bg-[#f6f6f7] text-[var(--fms-text-header)]">
                 <tr>
-                  {['Sl.No', 'Code', 'Name', 'Description', 'Status'].map((column) => (
+                  {['Sl.No', 'Code', 'Name', config.relatedColumn, 'Description', 'Status'].map((column) => (
                     <th key={column} className="px-4 py-3 text-left font-semibold">
                       {column}
                     </th>
@@ -437,47 +511,36 @@ export function MaintenanceProblemCategory() {
               <tbody>
                 {listQuery.isLoading ? (
                   <tr className="border-t border-[var(--fms-strokes)]">
-                    <td colSpan={6} className="px-4 py-6 text-center text-[var(--fms-text-subheading)]">
+                    <td colSpan={7} className="px-4 py-6 text-center text-[var(--fms-text-subheading)]">
                       Loading records...
-                    </td>
-                  </tr>
-                ) : listQuery.isError ? (
-                  <tr className="border-t border-[var(--fms-strokes)]">
-                    <td colSpan={6} className="px-4 py-6 text-center text-[var(--fms-delete)]">
-                      Failed to load problem categories.
                     </td>
                   </tr>
                 ) : crud.isResolved && !crud.canRead ? (
                   <tr className="border-t border-[var(--fms-strokes)]">
-                    <td colSpan={6} className="px-4 py-6 text-center text-[var(--fms-text-subheading)]">
+                    <td colSpan={7} className="px-4 py-6 text-center text-[var(--fms-text-subheading)]">
                       You do not have permission to view this data.
-                    </td>
-                  </tr>
-                ) : !maintenanceTypeCode ? (
-                  <tr className="border-t border-[var(--fms-strokes)]">
-                    <td colSpan={6} className="px-4 py-6 text-center text-[var(--fms-text-subheading)]">
-                      Missing maintenance type code.
                     </td>
                   </tr>
                 ) : rows.length === 0 ? (
                   <tr className="border-t border-[var(--fms-strokes)]">
-                    <td colSpan={6} className="px-4 py-6 text-center text-[var(--fms-text-subheading)]">
+                    <td colSpan={7} className="px-4 py-6 text-center text-[var(--fms-text-subheading)]">
                       No records found.
                     </td>
                   </tr>
                 ) : (
-                  rows.map((row, index) => (
-                    <tr key={`problem-category-${index}`} className="border-t border-[var(--fms-strokes)]">
+                  rows.map((row) => (
+                    <tr key={`${config.queryKey}-${row.code}-${row.serialNo}`} className="border-t border-[var(--fms-strokes)]">
                       <td className="px-4 py-3 text-[var(--fms-text-subheading)]">{row.serialNo}</td>
                       <td className="px-4 py-3 text-[var(--fms-text-subheading)]">{row.code || '-'}</td>
                       <td className="px-4 py-3 text-[var(--fms-text-subheading)]">{row.name || '-'}</td>
+                      <td className="px-4 py-3 text-[var(--fms-text-subheading)]">{relatedName(row)}</td>
                       <td className="px-4 py-3 text-[var(--fms-text-subheading)]">{row.description}</td>
                       <td className="px-4 py-3">
                         <div className="inline-flex items-center gap-2">
                           <Switch
                             checked={row.active}
                             onCheckedChange={(checked) => onToggleStatus(row, checked)}
-                            disabled={!crud.canUpdate || updateMutation.isPending || !maintenanceTypeId}
+                            disabled={!crud.canUpdate || updateMutation.isPending}
                           />
                           <span className="text-xs text-[var(--fms-text-subheading)]">
                             {row.active ? 'Active' : 'Inactive'}
@@ -504,7 +567,6 @@ export function MaintenanceProblemCategory() {
               </tbody>
             </table>
           </div>
-
           <TablePagination
             page={page}
             totalPages={totalPages}
@@ -522,9 +584,13 @@ export function MaintenanceProblemCategory() {
       <DeleteDialog
         open={deleteOpen}
         onOpenChange={setDeleteOpen}
-        onConfirm={onConfirmDelete}
-        title="Delete Problem Category"
-        description="Are you sure you want to delete this problem category? This action cannot be undone."
+        onConfirm={() => {
+          if (!crud.canDelete || !selectedDeleteCode) return
+          deleteMutation.mutate(selectedDeleteCode)
+          setSelectedDeleteCode(null)
+        }}
+        title={`Delete ${config.entityLabel}`}
+        description={`Are you sure you want to delete this ${config.entityLabel.toLowerCase()}? This action cannot be undone.`}
       />
     </section>
   )

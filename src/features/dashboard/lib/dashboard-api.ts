@@ -97,6 +97,8 @@ export type DashboardSummary = {
   fuelPendingApproval: number | null
   /** `fleet.by_category` counts. */
   fleetByCategory: DashboardSlice[]
+  /** Scalar counts on `fleet` (`total`, `active`, `inactive`, …), including zeros. */
+  fleetCounts: DashboardSlice[]
   /** `emergency.total_deployments`. */
   emergencyDeployments: number | null
   /** `driver_rating.average_rating` / `total_reviews`. */
@@ -761,6 +763,56 @@ function extractFleetByCategory(payload: unknown): DashboardSlice[] {
   return recordToCountSlices(pickValue(fleet, ['by_category', 'byCategory']))
 }
 
+const FLEET_COUNT_SKIP = new Set([
+  'bycategory',
+  'utilization',
+  'status',
+  'statuses',
+  'bystatus',
+  'breakdown',
+  'ratingbreakdown',
+])
+
+const FLEET_TOTAL_KEYS = new Set(['total', 'totalvehicles', 'vehiclecount', 'fleetsize'])
+
+/** Every numeric field on `fleet` (and `fleet.utilization`). Category breakdown stays separate. */
+function extractFleetCounts(payload: unknown): DashboardSlice[] {
+  const fleet = extractNamedRecord(payload, ['fleet'])
+  if (!fleet) return []
+
+  const utilization = isRecord(fleet.utilization)
+    ? fleet.utilization
+    : isRecord(fleet.utilisation)
+      ? fleet.utilisation
+      : null
+
+  let total: DashboardSlice | null = null
+  const counts: DashboardSlice[] = []
+  const seen = new Set<string>()
+
+  const take = (record: ApiRecord) => {
+    for (const [key, value] of Object.entries(record)) {
+      const normalized = normalizeKey(key)
+      if (!normalized || FLEET_COUNT_SKIP.has(normalized) || seen.has(normalized)) continue
+      const numeric = toNumber(value)
+      if (numeric === null) continue
+      seen.add(normalized)
+
+      if (FLEET_TOTAL_KEYS.has(normalized)) {
+        if (!total) total = { label: 'Fleet total', value: numeric }
+        continue
+      }
+
+      counts.push({ label: toDisplayLabel(key), value: numeric })
+    }
+  }
+
+  take(fleet)
+  if (utilization) take(utilization)
+
+  return total ? [total, ...counts] : counts
+}
+
 function extractEmergencyDeployments(payload: unknown): number | null {
   const emergency = extractNamedRecord(payload, ['emergency'])
   if (!emergency) return null
@@ -875,6 +927,7 @@ function mapSummary(payload: unknown): DashboardSummary {
     parkingPendingApproval: extractParkingPendingApproval(payload),
     fuelPendingApproval: extractFuelPendingApproval(payload),
     fleetByCategory: extractFleetByCategory(payload),
+    fleetCounts: extractFleetCounts(payload),
     emergencyDeployments: extractEmergencyDeployments(payload),
     driverRating: extractDriverRating(payload),
   }

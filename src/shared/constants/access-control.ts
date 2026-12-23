@@ -182,6 +182,18 @@ export const MENU_ITEMS: MenuItem[] = [
         href: "/master/maintenance-type",
         permissions: ["maintenance-type:view"],
       },
+      {
+        id: "workshop",
+        label: "Workshop",
+        href: "/master/workshops",
+        permissions: ["workshop:view"],
+      },
+      {
+        id: "service-parts",
+        label: "Service and parts",
+        href: "/master/service-parts",
+        permissions: ["service-parts:view"],
+      },
     ],
   },
   {

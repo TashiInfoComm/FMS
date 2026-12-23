@@ -1,7 +1,7 @@
 // Manages fuel type master data from API-backed CRUD endpoints.
 import { useMemo, useState } from "react";
 import { Plus, Search } from "lucide-react";
-import { useForm } from "react-hook-form";
+import { Controller, useForm } from "react-hook-form";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { Button } from "@/components/ui/button";
@@ -15,6 +15,13 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { apiDelete, apiGet, apiPost, apiPut } from "@/services/apiClient";
 import { DeleteDialog } from "@/shared/components/DeleteDialog";
@@ -29,19 +36,34 @@ import { applyPagination } from "@/shared/utils/pagination";
 import { useRouteCrudPermissions } from "@/shared/hooks/useRouteCrudPermissions";
 import { showErrorToast, showSuccessToast } from "@/shared/lib/toast";
 
+const ENERGY_SOURCES = ["FUEL", "ELECTRIC", "HYBRID"] as const;
+type EnergySource = (typeof ENERGY_SOURCES)[number];
+
 type ApiRecord = Record<string, unknown>;
 type FormValues = {
   code: string;
   name: string;
   description: string;
+  energy_source: EnergySource | "";
 };
 type FuelTypeRow = {
   serialNo: number;
   code: string;
   name: string;
   description: string;
+  energy_source: EnergySource | "";
   active: boolean;
 };
+
+function isEnergySource(value: string): value is EnergySource {
+  return (ENERGY_SOURCES as readonly string[]).includes(value);
+}
+
+function readEnergySource(record: ApiRecord): EnergySource | "" {
+  const raw = toText(record.energy_source) || toText(record.energySource);
+  const normalized = raw.trim().toUpperCase();
+  return isEnergySource(normalized) ? normalized : "";
+}
 
 function toText(value: unknown) {
   return typeof value === "string" ? value : "";
@@ -76,6 +98,7 @@ function mapRows(records: ApiRecord[], serialStart: number): FuelTypeRow[] {
     code: toText(record.code),
     name: toText(record.name),
     description: toText(record.description) || "-",
+    energy_source: readEnergySource(record),
     active:
       typeof record.active === "boolean"
         ? record.active
@@ -84,7 +107,7 @@ function mapRows(records: ApiRecord[], serialStart: number): FuelTypeRow[] {
 }
 
 function emptyValues(): FormValues {
-  return { code: "", name: "", description: "" };
+  return { code: "", name: "", description: "", energy_source: "" };
 }
 
 function buildStatusPayload(row: FuelTypeRow, active: boolean) {
@@ -92,6 +115,7 @@ function buildStatusPayload(row: FuelTypeRow, active: boolean) {
     code: row.code.trim(),
     name: row.name.trim(),
     description: (row.description === "-" ? "" : row.description).trim(),
+    ...(row.energy_source ? { energy_source: row.energy_source } : {}),
     display_order: 1,
     active,
   };
@@ -114,7 +138,7 @@ export function FuelTypePage() {
     null,
   );
   const queryClient = useQueryClient();
-  const { register, handleSubmit, reset, formState } = useForm<FormValues>({
+  const { register, handleSubmit, reset, formState, control } = useForm<FormValues>({
     defaultValues: emptyValues(),
   });
 
@@ -223,6 +247,7 @@ export function FuelTypePage() {
       code: row.code,
       name: row.name,
       description: row.description === "-" ? "" : row.description,
+      energy_source: row.energy_source,
     });
     setDialogOpen(true);
   };
@@ -245,7 +270,13 @@ export function FuelTypePage() {
   };
 
   const onSubmit = (raw: FormValues) => {
-    if (!raw.code.trim() || !raw.name.trim() || !raw.description.trim()) return;
+    if (
+      !raw.code.trim() ||
+      !raw.name.trim() ||
+      !raw.description.trim() ||
+      !raw.energy_source
+    )
+      return;
 
     if (editingCode && !crud.canUpdate) return;
     if (!editingCode && !crud.canCreate) return;
@@ -254,6 +285,7 @@ export function FuelTypePage() {
       code: raw.code.trim(),
       name: raw.name.trim(),
       description: raw.description.trim(),
+      energy_source: raw.energy_source,
       display_order: 1,
       active: true,
     };
@@ -357,6 +389,46 @@ export function FuelTypePage() {
                 {formState.errors.name?.message ? (
                   <p className="text-xs text-[var(--fms-delete)]">
                     {formState.errors.name.message}
+                  </p>
+                ) : null}
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="energy_source">
+                  Energy Source{" "}
+                  <span className="text-[var(--fms-delete)]">*</span>
+                </Label>
+                <Controller
+                  name="energy_source"
+                  control={control}
+                  rules={{ required: "Energy source is required" }}
+                  render={({ field }) => (
+                    <Select
+                      value={field.value || undefined}
+                      onValueChange={field.onChange}
+                    >
+                      <SelectTrigger
+                        id="energy_source"
+                        className="w-full"
+                        aria-invalid={
+                          formState.errors.energy_source ? true : undefined
+                        }
+                      >
+                        <SelectValue placeholder="Select energy source" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {ENERGY_SOURCES.map((option) => (
+                          <SelectItem key={option} value={option}>
+                            {option}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  )}
+                />
+                {formState.errors.energy_source?.message ? (
+                  <p className="text-xs text-[var(--fms-delete)]">
+                    {formState.errors.energy_source.message}
                   </p>
                 ) : null}
               </div>

@@ -5,7 +5,10 @@ import {
   type VehicleCreateMasterLists,
 } from '@/features/vehicles/lib/vehicle-create-master-data'
 import { readGpsPosition, type VehicleGpsPosition } from '@/features/vehicles/lib/vehicle-gps-api'
-import { pickVehicleAssignmentNames } from '@/features/vehicles/lib/vehicle-organogram-display'
+import {
+  formatCurrentAssignmentAgency,
+  pickVehicleAssignmentNames,
+} from '@/features/vehicles/lib/vehicle-organogram-display'
 import { apiClient, apiGet, apiPost, apiPut } from '@/services/apiClient'
 import { isUuidLike } from '@/shared/lib/organogram-master-lookup'
 import { applyPagination } from '@/shared/utils/pagination'
@@ -44,6 +47,14 @@ export type VehicleListRow = {
   last_position: VehicleGpsPosition | null
   /** Pool the vehicle belongs to, such as `SECRETARIAT`. */
   designation_type: string
+  /** Current assignment label: entity name and entity type. */
+  agency: string
+  /**
+   * Fuel quota setup applies only to a known, non-electric vehicle type.
+   * False when `vehicle_type` is missing, or when the type or fuel is electric
+   * (for example Electric Car, Electric Vehicle (Nissan Leaf)).
+   */
+  fuel_quota_applicable: boolean
 }
 
 export type VehicleReportRow = {
@@ -131,6 +142,67 @@ function pickVehicleVin(record: ApiRecord): string {
   return pickScalar(record, ['vin', 'VIN'])
 }
 
+function relationNameAndCode(
+  record: ApiRecord,
+  objectKeys: string[],
+  nameKeys: string[],
+  codeKeys: string[],
+): { name: string; code: string } {
+  let name = ''
+  let code = ''
+  for (const key of objectKeys) {
+    const value = record[key]
+    if (typeof value === 'string' && value.trim() && !isUuidLike(value)) {
+      name = value.trim()
+    }
+    if (value && typeof value === 'object' && !Array.isArray(value)) {
+      const nested = value as ApiRecord
+      name = pickScalar(nested, ['name', 'label', 'title']) || name
+      code = pickScalar(nested, ['code']) || code
+    }
+  }
+  if (!name) name = pickScalar(record, nameKeys)
+  if (!code) code = pickScalar(record, codeKeys)
+  return { name, code }
+}
+
+function isElectricRelated(value: string): boolean {
+  return /electric/i.test(value)
+}
+
+/** Fueled vehicles with a real type can take an initial fuel quota. Electric types, and rows with no vehicle type, cannot. */
+function fuelQuotaApplies(record: ApiRecord): boolean {
+  const vehicleType = relationNameAndCode(
+    record,
+    ['vehicle_type', 'vehicleType'],
+    ['vehicle_type_name', 'vehicleTypeName'],
+    ['vehicle_type_code', 'vehicleTypeCode'],
+  )
+  if (!vehicleType.name && !vehicleType.code) return false
+
+  const fuelType = relationNameAndCode(
+    record,
+    ['fuel_type', 'fuelType'],
+    ['fuel_type_name', 'fuelTypeName'],
+    ['fuel_type_code', 'fuelTypeCode'],
+  )
+  const category = relationNameAndCode(
+    record,
+    ['vehicle_category', 'vehicleCategory'],
+    ['vehicle_category_name', 'vehicleCategoryName'],
+    ['vehicle_category_code', 'vehicleCategoryCode'],
+  )
+  const label = [
+    vehicleType.name,
+    vehicleType.code,
+    fuelType.name,
+    fuelType.code,
+    category.name,
+    category.code,
+  ].join(' ')
+  return !isElectricRelated(label)
+}
+
 function resolveVehicleRowIdentity(record: ApiRecord): { id: string; registration_number: string } {
   const flat = flattenVehicleRecord(record)
   const registration_number = pickVehicleRegistrationNumber(flat)
@@ -199,6 +271,8 @@ export function mapVehicleRecordToListRow(record: ApiRecord): VehicleListRow {
     gps_device_imei: gpsDeviceImei || null,
     last_position: lastPosition,
     designation_type: pickScalar(flat, ['designation_type', 'designationType']),
+    agency: formatCurrentAssignmentAgency(record) || '—',
+    fuel_quota_applicable: fuelQuotaApplies(flat),
   }
 }
 
@@ -273,6 +347,8 @@ export type VehicleListOrgQuery = {
   subDivisionId?: string
   /** When true, `GET /vehicles` includes `has_gps=true`. */
   hasGps?: boolean
+  /** Super-admin filter: `true` mapped vehicles, `false` vehicles with no agency. */
+  agencyMapped?: boolean
 }
 
 function appendVehicleListOrgQuery(params: URLSearchParams, org?: VehicleListOrgQuery) {
@@ -285,6 +361,9 @@ function appendVehicleListOrgQuery(params: URLSearchParams, org?: VehicleListOrg
   if (divisionId) params.set('division_id', divisionId)
   if (subDivisionId) params.set('sub_division_id', subDivisionId)
   if (org?.hasGps) params.set('has_gps', 'true')
+  if (typeof org?.agencyMapped === 'boolean') {
+    params.set('agency_mapped', org.agencyMapped ? 'true' : 'false')
+  }
 }
 
 function vehiclesListPath(
@@ -819,7 +898,7 @@ export function isVehicleSyncInProgress(status: string | null | undefined): bool
   return !isVehicleSyncTerminalStatus(normalized)
 }
 
-/** POST `/vehicles/sync` — starts a vehicle sync job (super-admin). */
+/** POST `/vehicles/sync` — starts a vehicle sync job (super-admin and MTO). */
 export async function syncVehicles(): Promise<VehicleSyncJob> {
   const payload = await apiClient<unknown>('/vehicles/sync', { method: 'POST' })
   const job = parseVehicleSyncJob(payload)

@@ -164,9 +164,12 @@
 }
 
 .fms-osm-map.leaflet-container {
+  position: relative;
   height: 100%;
   width: 100%;
+  /* Keep Leaflet's pane z-index (up to 1000) inside the map so menus can cover it. */
   z-index: 0;
+  isolation: isolate;
   background: #e8e6e3;
   font-family: inherit;
 }

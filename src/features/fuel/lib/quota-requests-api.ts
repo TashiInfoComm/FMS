@@ -268,11 +268,14 @@ export async function fetchQuotaRequestById(requestId: string): Promise<QuotaReq
   return mapped
 }
 
+export type QuotaRequestForwardTarget = 'FINANCE' | 'ACCOUNTANT'
+
 type QuotaRequestMtoReviewBody = {
   action: QuotaRequestMtoReviewAction
   approved_amount: number
   remarks: string
   assigned_driver_name?: string
+  forward_to?: QuotaRequestForwardTarget
 }
 
 export async function reviewQuotaRequestMto(
@@ -281,6 +284,7 @@ export async function reviewQuotaRequestMto(
   approvedAmount: number,
   remarks: string,
   assignedDriverName?: string,
+  forwardTo?: QuotaRequestForwardTarget,
 ): Promise<void> {
   const trimmedId = requestId.trim()
   const trimmedRemarks = remarks.trim()
@@ -290,12 +294,16 @@ export async function reviewQuotaRequestMto(
     throw new Error('Approved amount must be greater than 0')
   }
   if (!trimmedRemarks) throw new Error('Remarks are required')
+  if (action === 'forward' && !forwardTo) {
+    throw new Error('Choose whether to forward to Finance or Accountant')
+  }
   const body: QuotaRequestMtoReviewBody = {
     action,
     approved_amount: approvedAmount,
     remarks: trimmedRemarks,
   }
   if (driverName) body.assigned_driver_name = driverName
+  if (action === 'forward' && forwardTo) body.forward_to = forwardTo
   await apiPatch<unknown, QuotaRequestMtoReviewBody>(
     `/fuel/quota-requests/${encodeURIComponent(trimmedId)}/mto-review`,
     body,

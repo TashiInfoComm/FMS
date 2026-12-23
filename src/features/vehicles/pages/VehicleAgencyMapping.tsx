@@ -24,11 +24,19 @@ import {
   resolveQuotaOrgScopeOptions,
 } from "@/features/fuel/lib/quota-configuration-api";
 import type { AssignmentEntityType } from "@/features/vehicles/lib/vehicle-agency-assignment-api";
+import type { AdminGroupNode } from "@/features/user/lib/groups-api";
 import {
+  buildOrgScopeKey,
+  fetchAdminAgencyGroupNodes,
+  fetchAdminAgencyGroupNodesPage,
+  fetchAdminDepartmentGroupNodesPage,
+  fetchAdminDivisionGroupNodesPage,
+  fetchAdminSubDivisionGroupNodesPage,
   fetchVehicleAgencyAssignments,
   orgScopeKeyFromAssignment,
   postVehicleAgencyAssignment,
   putVehicleAgencyAssignment,
+  resolveAssignmentPayload,
   resolveAssignmentPayloadFromOrgScopeKey,
   type VehicleAgencyAssignmentBody,
   type VehicleAgencyAssignmentListItem,
@@ -41,10 +49,14 @@ import {
 } from "@/features/user/lib/users-api";
 import { useUserStore } from "@/services/user-store";
 import { SearchableAutocomplete } from "@/shared/components/SearchableAutocomplete";
+import type { SearchableAutocompleteOption } from "@/shared/components/SearchableAutocomplete";
+import { usePagedDropdown } from "@/shared/hooks/usePagedDropdown";
 import { showErrorToast, showSuccessToast } from "@/shared/lib/toast";
 import { BackToListButton } from "@/shared/components/BackToListButton";
 import { PageHeader } from "@/shared/components/PageHeader";
+import { useAccessControl } from "@/shared/hooks/useAccessControl";
 import { useRouteCrudPermissions } from "@/shared/hooks/useRouteCrudPermissions";
+import { roleMatches } from "@/shared/lib/designated-mto-access";
 
 function asRecord(user: unknown): ApiRecord | null {
   if (user && typeof user === "object" && !Array.isArray(user)) {
@@ -90,13 +102,23 @@ function yesNoBadge(yes: boolean) {
 }
 
 function useAgencyAssignmentOrgOptions(enabled: boolean) {
+  const { role, apiRoleName } = useAccessControl();
+  const useMasterAgencies =
+    roleMatches(role, "fms-super-admin") || roleMatches(apiRoleName, "fms-super-admin");
   const user = useUserStore((state) => state.user);
   const profileRecord = asRecord(user);
   const currentUserId = resolveCurrentUserId(profileRecord);
 
+  const masterAgenciesQuery = useQuery({
+    queryKey: ["vehicles", "agency-assignment", "master-agencies"],
+    enabled: enabled && useMasterAgencies,
+    queryFn: fetchAdminAgencyGroupNodes,
+    staleTime: 60_000,
+  });
+
   const organogramNamesQuery = useQuery({
     queryKey: ["vehicles", "agency-assignment", "profile-organogram", currentUserId],
-    enabled: enabled && Boolean(profileRecord),
+    enabled: enabled && !useMasterAgencies && Boolean(profileRecord),
     queryFn: () => fetchUserOrganogramDisplayNames(profileRecord!),
     staleTime: 60_000,
   });
@@ -120,7 +142,10 @@ function useAgencyAssignmentOrgOptions(enabled: boolean) {
       currentUserId,
       profileScopes.map((scope) => orgScopeOptionKey(scope)).join("|"),
     ],
-    enabled: enabled && (Boolean(currentUserId) || profileScopes.length > 0),
+    enabled:
+      enabled &&
+      !useMasterAgencies &&
+      (Boolean(currentUserId) || profileScopes.length > 0),
     queryFn: async () => {
       const apiScopes = currentUserId ? await fetchUserOrgScopes(currentUserId) : [];
       return resolveQuotaOrgScopeOptions(profileScopes, apiScopes);
@@ -130,13 +155,26 @@ function useAgencyAssignmentOrgOptions(enabled: boolean) {
 
   const organizationOptions = organizationOptionsQuery.data ?? [];
 
-  const organizationAutocompleteOptions = useMemo(
-    () => mergeQuotaOrgScopeAutocompleteOptions(profileScopes, organizationOptions),
-    [profileScopes, organizationOptions],
-  );
+  const organizationAutocompleteOptions = useMemo(() => {
+    if (useMasterAgencies) {
+      return (masterAgenciesQuery.data ?? []).map((agency) => ({
+        value: buildOrgScopeKey("agency", agency.id),
+        label: agency.name,
+        description: "Agency",
+        searchText: [agency.name, agency.code, agency.id, "Agency"].filter(Boolean).join(" "),
+      }));
+    }
+    return mergeQuotaOrgScopeAutocompleteOptions(profileScopes, organizationOptions);
+  }, [useMasterAgencies, masterAgenciesQuery.data, profileScopes, organizationOptions]);
 
   const orgLabelByKey = useMemo(() => {
     const map = new Map<string, string>();
+    if (useMasterAgencies) {
+      for (const agency of masterAgenciesQuery.data ?? []) {
+        map.set(buildOrgScopeKey("agency", agency.id), agency.name);
+      }
+      return map;
+    }
     for (const option of organizationOptions) {
       map.set(orgScopeOptionKey(option), option.label);
     }
@@ -144,9 +182,10 @@ function useAgencyAssignmentOrgOptions(enabled: boolean) {
       map.set(orgScopeOptionKey(option), option.label);
     }
     return map;
-  }, [organizationOptions, profileScopes]);
+  }, [useMasterAgencies, masterAgenciesQuery.data, organizationOptions, profileScopes]);
 
   const defaultOrganizationKey = useMemo(() => {
+    if (useMasterAgencies) return "";
     if (profileRecord) {
       const labels = organogramNamesQuery.data ?? mapUserDetailFields(profileRecord);
       const mostSpecific = profileToOrgScopeOption(profileRecord, {
@@ -159,20 +198,360 @@ function useAgencyAssignmentOrgOptions(enabled: boolean) {
     }
     const first = organizationOptions[0];
     return first ? orgScopeOptionKey(first) : "";
-  }, [profileRecord, organogramNamesQuery.data, organizationOptions]);
+  }, [useMasterAgencies, profileRecord, organogramNamesQuery.data, organizationOptions]);
 
-  const orgSelectLoading =
-    (Boolean(profileRecord) && organogramNamesQuery.isLoading) ||
-    (organizationOptionsQuery.isLoading &&
-      organizationAutocompleteOptions.length === 0);
+  const orgSelectLoading = useMasterAgencies
+    ? masterAgenciesQuery.isLoading && organizationAutocompleteOptions.length === 0
+    : (Boolean(profileRecord) && organogramNamesQuery.isLoading) ||
+      (organizationOptionsQuery.isLoading && organizationAutocompleteOptions.length === 0);
+
+  const optionsError = useMasterAgencies ? masterAgenciesQuery.error : organizationOptionsQuery.error;
+  const optionsIsError = useMasterAgencies
+    ? masterAgenciesQuery.isError
+    : organizationOptionsQuery.isError;
 
   return {
     organizationAutocompleteOptions,
     orgLabelByKey,
     defaultOrganizationKey,
     orgSelectLoading,
-    organizationOptionsQuery,
+    optionsError,
+    optionsIsError,
+    usesMasterAgencies: useMasterAgencies,
   };
+}
+
+type MasterAssignmentTiers = {
+  agencyId: string;
+  agencyName: string;
+  agencyCode: string;
+  departmentId: string;
+  departmentName: string;
+  departmentCode: string;
+  divisionId: string;
+  divisionName: string;
+  divisionCode: string;
+  subDivisionId: string;
+  subDivisionName: string;
+};
+
+function emptyMasterTiers(): MasterAssignmentTiers {
+  return {
+    agencyId: "",
+    agencyName: "",
+    agencyCode: "",
+    departmentId: "",
+    departmentName: "",
+    departmentCode: "",
+    divisionId: "",
+    divisionName: "",
+    divisionCode: "",
+    subDivisionId: "",
+    subDivisionName: "",
+  };
+}
+
+function nodesToOptions(nodes: AdminGroupNode[]): SearchableAutocompleteOption[] {
+  return nodes.map((node) => ({
+    value: node.id,
+    label: node.name,
+    description: node.code?.trim() || undefined,
+    searchText: [node.name, node.code, node.id].filter(Boolean).join(" "),
+  }));
+}
+
+function withSelectedOption(
+  options: SearchableAutocompleteOption[],
+  id: string,
+  name: string,
+): SearchableAutocompleteOption[] {
+  const trimmed = id.trim();
+  if (!trimmed || options.some((option) => option.value === trimmed)) return options;
+  return [{ value: trimmed, label: name.trim() || trimmed, searchText: name }, ...options];
+}
+
+function SuperAdminAgencyTiers({
+  open,
+  tiers,
+  onChange,
+}: {
+  open: boolean;
+  tiers: MasterAssignmentTiers;
+  onChange: (tiers: MasterAssignmentTiers) => void;
+}) {
+  const [agencySearch, setAgencySearch] = useState("");
+  const [departmentSearch, setDepartmentSearch] = useState("");
+  const [divisionSearch, setDivisionSearch] = useState("");
+  const [subDivisionSearch, setSubDivisionSearch] = useState("");
+
+  useEffect(() => {
+    setDepartmentSearch("");
+  }, [tiers.agencyId]);
+
+  useEffect(() => {
+    setDivisionSearch("");
+  }, [tiers.departmentId]);
+
+  useEffect(() => {
+    setSubDivisionSearch("");
+  }, [tiers.divisionId]);
+
+  const agencies = usePagedDropdown({
+    queryKey: ["vehicle-agency-assignment", "master-agencies"],
+    search: agencySearch,
+    enabled: open,
+    fetchPage: fetchAdminAgencyGroupNodesPage,
+  });
+  const departments = usePagedDropdown({
+    queryKey: ["vehicle-agency-assignment", "departments", tiers.agencyCode, tiers.agencyId],
+    search: departmentSearch,
+    enabled: open && Boolean(tiers.agencyCode.trim() && tiers.agencyId.trim()),
+    fetchPage: (page, pageSize, search) =>
+      fetchAdminDepartmentGroupNodesPage(tiers.agencyCode, tiers.agencyId, page, pageSize, search),
+  });
+  const divisions = usePagedDropdown({
+    queryKey: ["vehicle-agency-assignment", "divisions", tiers.departmentCode, tiers.departmentId],
+    search: divisionSearch,
+    enabled: open && Boolean(tiers.departmentCode.trim() && tiers.departmentId.trim()),
+    fetchPage: (page, pageSize, search) =>
+      fetchAdminDivisionGroupNodesPage(
+        tiers.departmentCode,
+        tiers.departmentId,
+        page,
+        pageSize,
+        search,
+      ),
+  });
+  const subDivisions = usePagedDropdown({
+    queryKey: [
+      "vehicle-agency-assignment",
+      "sub-divisions",
+      tiers.divisionCode,
+      tiers.divisionId,
+    ],
+    search: subDivisionSearch,
+    enabled: open && Boolean(tiers.divisionCode.trim() && tiers.divisionId.trim()),
+    fetchPage: (page, pageSize, search) =>
+      fetchAdminSubDivisionGroupNodesPage(
+        tiers.divisionCode,
+        tiers.divisionId,
+        page,
+        pageSize,
+        search,
+      ),
+  });
+
+  const agencyOptions = useMemo(
+    () => withSelectedOption(nodesToOptions(agencies.rows), tiers.agencyId, tiers.agencyName),
+    [agencies.rows, tiers.agencyId, tiers.agencyName],
+  );
+  const departmentOptions = useMemo(
+    () =>
+      withSelectedOption(nodesToOptions(departments.rows), tiers.departmentId, tiers.departmentName),
+    [departments.rows, tiers.departmentId, tiers.departmentName],
+  );
+  const divisionOptions = useMemo(
+    () => withSelectedOption(nodesToOptions(divisions.rows), tiers.divisionId, tiers.divisionName),
+    [divisions.rows, tiers.divisionId, tiers.divisionName],
+  );
+  const subDivisionOptions = useMemo(
+    () =>
+      withSelectedOption(
+        nodesToOptions(subDivisions.rows),
+        tiers.subDivisionId,
+        tiers.subDivisionName,
+      ),
+    [subDivisions.rows, tiers.subDivisionId, tiers.subDivisionName],
+  );
+
+  const setAgency = (agencyId: string) => {
+    const node = agencies.rows.find((item) => item.id === agencyId);
+    const same = agencyId === tiers.agencyId;
+    onChange({
+      ...emptyMasterTiers(),
+      agencyId,
+      agencyName: node?.name ?? (same ? tiers.agencyName : ""),
+      agencyCode: node?.code?.trim() ?? (same ? tiers.agencyCode : ""),
+    });
+  };
+
+  const setDepartment = (departmentId: string) => {
+    const node = departments.rows.find((item) => item.id === departmentId);
+    const same = departmentId === tiers.departmentId;
+    onChange({
+      ...tiers,
+      departmentId,
+      departmentName: node?.name ?? (same ? tiers.departmentName : ""),
+      departmentCode: node?.code?.trim() ?? (same ? tiers.departmentCode : ""),
+      divisionId: "",
+      divisionName: "",
+      divisionCode: "",
+      subDivisionId: "",
+      subDivisionName: "",
+    });
+  };
+
+  const setDivision = (divisionId: string) => {
+    const node = divisions.rows.find((item) => item.id === divisionId);
+    const same = divisionId === tiers.divisionId;
+    onChange({
+      ...tiers,
+      divisionId,
+      divisionName: node?.name ?? (same ? tiers.divisionName : ""),
+      divisionCode: node?.code?.trim() ?? (same ? tiers.divisionCode : ""),
+      subDivisionId: "",
+      subDivisionName: "",
+    });
+  };
+
+  const setSubDivision = (subDivisionId: string) => {
+    const node = subDivisions.rows.find((item) => item.id === subDivisionId);
+    const same = subDivisionId === tiers.subDivisionId;
+    onChange({
+      ...tiers,
+      subDivisionId,
+      subDivisionName: node?.name ?? (same ? tiers.subDivisionName : ""),
+    });
+  };
+
+  const tierError = agencies.isError
+    ? "Could not load agencies."
+    : departments.isError
+      ? "Could not load departments."
+      : divisions.isError
+        ? "Could not load divisions."
+        : subDivisions.isError
+          ? "Could not load sub divisions."
+          : tiers.agencyId.trim() && !tiers.agencyCode.trim()
+            ? "This agency has no master code, so its departments cannot be loaded."
+            : null;
+
+  return (
+    <div className="grid min-w-0 grid-cols-1 gap-4">
+      <MasterTierField
+        id="assign-agency"
+        label="Agency"
+        placeholder="Search and select agency"
+        options={agencyOptions}
+        value={tiers.agencyId}
+        loading={agencies.isLoading}
+        hasMore={agencies.hasMore}
+        loadingMore={agencies.isFetchingNextPage}
+        onLoadMore={agencies.fetchNextPage}
+        onQueryChange={setAgencySearch}
+        emptyMessage="No agencies found."
+        onValueChange={setAgency}
+      />
+      <MasterTierField
+        id="assign-department"
+        label="Department"
+        placeholder={tiers.agencyId ? "Search department" : "Select agency first"}
+        options={departmentOptions}
+        value={tiers.departmentId}
+        disabled={!tiers.agencyId}
+        loading={departments.isLoading}
+        hasMore={departments.hasMore}
+        loadingMore={departments.isFetchingNextPage}
+        onLoadMore={departments.fetchNextPage}
+        onQueryChange={setDepartmentSearch}
+        emptyMessage={tiers.agencyId ? "No departments found." : "Select an agency first."}
+        onValueChange={setDepartment}
+        clearable
+      />
+      <MasterTierField
+        id="assign-division"
+        label="Division"
+        placeholder={tiers.departmentId ? "Search division" : "Select department first"}
+        options={divisionOptions}
+        value={tiers.divisionId}
+        disabled={!tiers.departmentId}
+        loading={divisions.isLoading}
+        hasMore={divisions.hasMore}
+        loadingMore={divisions.isFetchingNextPage}
+        onLoadMore={divisions.fetchNextPage}
+        onQueryChange={setDivisionSearch}
+        emptyMessage={tiers.departmentId ? "No divisions found." : "Select a department first."}
+        onValueChange={setDivision}
+        clearable
+      />
+      <MasterTierField
+        id="assign-sub-division"
+        label="Sub division"
+        placeholder={tiers.divisionId ? "Search sub division" : "Select division first"}
+        options={subDivisionOptions}
+        value={tiers.subDivisionId}
+        disabled={!tiers.divisionId}
+        loading={subDivisions.isLoading}
+        hasMore={subDivisions.hasMore}
+        loadingMore={subDivisions.isFetchingNextPage}
+        onLoadMore={subDivisions.fetchNextPage}
+        onQueryChange={setSubDivisionSearch}
+        emptyMessage={tiers.divisionId ? "No sub divisions found." : "Select a division first."}
+        onValueChange={setSubDivision}
+        clearable
+        side="top"
+      />
+      {tierError ? <p className="text-sm text-[var(--fms-error-text)]">{tierError}</p> : null}
+    </div>
+  );
+}
+
+function MasterTierField({
+  id,
+  label,
+  placeholder,
+  options,
+  value,
+  disabled = false,
+  loading = false,
+  hasMore = false,
+  loadingMore = false,
+  emptyMessage,
+  clearable = false,
+  side = "bottom",
+  onValueChange,
+  onQueryChange,
+  onLoadMore,
+}: {
+  id: string;
+  label: string;
+  placeholder: string;
+  options: SearchableAutocompleteOption[];
+  value: string;
+  disabled?: boolean;
+  loading?: boolean;
+  hasMore?: boolean;
+  loadingMore?: boolean;
+  emptyMessage: string;
+  clearable?: boolean;
+  side?: "top" | "bottom";
+  onValueChange: (value: string) => void;
+  onQueryChange: (query: string) => void;
+  onLoadMore?: () => void;
+}) {
+  return (
+    <div className="space-y-2">
+      <Label htmlFor={id}>{label}</Label>
+      <SearchableAutocomplete
+        id={id}
+        value={value}
+        onChange={onValueChange}
+        options={options}
+        disabled={disabled}
+        loading={loading}
+        hasMore={hasMore}
+        loadingMore={loadingMore}
+        onLoadMore={onLoadMore}
+        onQueryChange={onQueryChange}
+        remoteSearch
+        clearable={clearable}
+        placeholder={loading ? "Loading…" : placeholder}
+        searchPlaceholder="Type to search…"
+        emptyMessage={emptyMessage}
+        side={side}
+      />
+    </div>
+  );
 }
 
 export type VehicleAgencyAssignmentDialogProps = {
@@ -195,17 +574,21 @@ export function VehicleAgencyAssignmentDialog({
 }: VehicleAgencyAssignmentDialogProps) {
   const queryClient = useQueryClient();
   const [organizationKey, setOrganizationKey] = useState("");
+  const [masterTiers, setMasterTiers] = useState<MasterAssignmentTiers>(emptyMasterTiers);
 
   const {
     organizationAutocompleteOptions,
     defaultOrganizationKey,
     orgSelectLoading,
-    organizationOptionsQuery,
+    optionsError,
+    optionsIsError,
+    usesMasterAgencies,
   } = useAgencyAssignmentOrgOptions(open);
 
   useEffect(() => {
     if (!open) {
       setOrganizationKey("");
+      setMasterTiers(emptyMasterTiers());
       return;
     }
 
@@ -220,6 +603,7 @@ export function VehicleAgencyAssignmentDialog({
     }
 
     setOrganizationKey(defaultOrganizationKey);
+    setMasterTiers(emptyMasterTiers());
   }, [
     open,
     editingAssignment?.id,
@@ -252,15 +636,26 @@ export function VehicleAgencyAssignmentDialog({
     },
   });
 
-  const resolved =
-    vehicleId && organizationKey
+  const resolved = usesMasterAgencies
+    ? vehicleId
+      ? resolveAssignmentPayload(
+          {
+            agencyId: masterTiers.agencyId,
+            departmentId: masterTiers.departmentId,
+            divisionId: masterTiers.divisionId,
+            subDivisionId: masterTiers.subDivisionId,
+          },
+          vehicleId,
+        )
+      : null
+    : vehicleId && organizationKey
       ? resolveAssignmentPayloadFromOrgScopeKey(organizationKey, vehicleId)
       : null;
 
   const canSubmit =
     Boolean(resolved) &&
     !saveMutation.isPending &&
-    !orgSelectLoading &&
+    (usesMasterAgencies || !orgSelectLoading) &&
     Boolean(vehicleId?.trim());
 
   return (
@@ -271,12 +666,15 @@ export function VehicleAgencyAssignmentDialog({
             {isEdit ? "Edit agency assignment" : "Assign agency"}
           </DialogTitle>
           <DialogDescription>
-            Choose the organogram level for this vehicle. The assignment uses
-            the most specific organization you select (for example, if you pick
-            a division, that division is sent—not the agency).
+            {usesMasterAgencies
+              ? "Select an agency, then a department, division, or sub division if needed. The assignment sends only the lowest level you select."
+              : "Choose the organogram level for this vehicle. The assignment uses the most specific organization you select (for example, if you pick a division, that division is sent—not the agency)."}
           </DialogDescription>
         </DialogHeader>
 
+        {usesMasterAgencies ? (
+          <SuperAdminAgencyTiers open={open} tiers={masterTiers} onChange={setMasterTiers} />
+        ) : (
         <div className="grid min-w-0 grid-cols-1 gap-4">
           <div className="space-y-2">
             <Label htmlFor="assign-organization">Organization</Label>
@@ -302,11 +700,12 @@ export function VehicleAgencyAssignmentDialog({
             />
           </div>
         </div>
+        )}
 
-        {organizationOptionsQuery.isError ? (
+        {!usesMasterAgencies && optionsIsError ? (
           <p className="text-sm text-[var(--fms-error-text)]">
-            {organizationOptionsQuery.error instanceof Error
-              ? organizationOptionsQuery.error.message
+            {optionsError instanceof Error
+              ? optionsError.message
               : "Could not load organization options."}
           </p>
         ) : null}
