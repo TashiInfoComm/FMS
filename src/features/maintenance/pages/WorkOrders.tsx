@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { Plus, Search } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 
 import { Badge } from '@/components/ui/badge'
@@ -29,6 +29,7 @@ import {
 } from '@/shared/components/TableRowActionButtons'
 import { TablePagination } from '@/shared/components/TablePagination'
 import { useAccessControl } from '@/shared/hooks/useAccessControl'
+import { useListQueryState, withListReturnTo } from '@/shared/hooks/useListQueryState'
 import { useRouteCrudPermissions } from '@/shared/hooks/useRouteCrudPermissions'
 import { canShowDesignatedWorkOrderCreate } from '@/shared/lib/designated-mto-access'
 
@@ -54,10 +55,19 @@ export default function WorkOrders() {
     crud.canCreate ||
     canShowDesignatedWorkOrderCreate(apiRoleName, user) ||
     canShowDesignatedWorkOrderCreate(role, user)
-  const [search, setSearch] = useState('')
-  const [statusFilter, setStatusFilter] = useState('all')
-  const [page, setPage] = useState(1)
-  const [pageSize, setPageSize] = useState(10)
+  const {
+    search,
+    setSearch,
+    page,
+    setPage,
+    pageSize,
+    setPageSize,
+    getFilter,
+    setFilter,
+    returnTo,
+  } = useListQueryState()
+  const statusFilter = getFilter('status', 'all')
+  const setStatusFilter = (next: string) => setFilter('status', next, 'all')
 
   const listQuery = useQuery({
     queryKey: ['maintenance-work-orders', search, statusFilter, page, pageSize],
@@ -75,15 +85,13 @@ export default function WorkOrders() {
   const serialBase = listQuery.data?.serialBase ?? (page - 1) * pageSize
 
   useEffect(() => {
-    setPage(1)
-  }, [search, statusFilter, pageSize])
-
-  useEffect(() => {
     if (page > totalPages) setPage(totalPages)
   }, [page, totalPages])
 
   const openDetail = (id: string) => {
-    navigate(`/maintenance/work-orders/${encodeURIComponent(id)}`)
+    navigate(`/maintenance/work-orders/${encodeURIComponent(id)}`, {
+      state: withListReturnTo(returnTo),
+    })
   }
 
   return (
@@ -95,7 +103,7 @@ export default function WorkOrders() {
         />
         {canCreateWorkOrder ? (
           <Button asChild className="w-full sm:w-auto">
-            <Link to="/maintenance/work-orders/create">
+            <Link to="/maintenance/work-orders/create" state={withListReturnTo(returnTo)}>
               <Plus className="mr-1 h-4 w-4" />
               New Requisition
             </Link>
@@ -110,7 +118,6 @@ export default function WorkOrders() {
               value={statusFilter}
               onValueChange={(next) => {
                 setStatusFilter(next)
-                setPage(1)
               }}
             >
               <SelectTrigger className="h-10 w-full sm:w-[220px]">
@@ -247,7 +254,6 @@ export default function WorkOrders() {
             }
             onPageSizeChange={(nextPageSize) => {
               setPageSize(nextPageSize)
-              setPage(1)
             }}
           />
         </CardContent>

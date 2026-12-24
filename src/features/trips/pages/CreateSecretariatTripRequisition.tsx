@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
 import { Car, CloudUpload, Plus, Search, Trash2, User, Users } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
@@ -26,6 +26,7 @@ import { mapUserDetailFields, searchAgencyUserByCid, searchUserByCid } from '@/f
 import { useUserStore } from '@/services/user-store'
 import { BackToListButton } from '@/shared/components/BackToListButton'
 import { PageHeader } from '@/shared/components/PageHeader'
+import { resolveListReturnTo } from '@/shared/hooks/useListQueryState'
 import { SearchableAutocomplete } from '@/shared/components/SearchableAutocomplete'
 import { useAccessControl } from '@/shared/hooks/useAccessControl'
 import { roleMatches, userHandlesDesignatedVehicles } from '@/shared/lib/designated-mto-access'
@@ -151,6 +152,7 @@ function FieldReadOnly({ label, value }: { label: string; value?: string }) {
 
 export default function CreateSecretariatTripRequisition() {
   const navigate = useNavigate()
+  const location = useLocation()
   const { requisitionId } = useParams<{ requisitionId: string }>()
   const isEdit = Boolean(requisitionId?.trim())
   const queryClient = useQueryClient()
@@ -746,7 +748,7 @@ export default function CreateSecretariatTripRequisition() {
 
       <div className="flex flex-wrap gap-3">
         <Button variant="destructive" asChild>
-          <Link to={backPath}>Close</Link>
+          <Link to={resolveListReturnTo(location.state, backPath)}>Close</Link>
         </Button>
         <Button
           type="button"

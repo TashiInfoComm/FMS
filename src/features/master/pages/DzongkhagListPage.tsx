@@ -2,7 +2,7 @@
  * Dzongkhag directory: loads paginated dzongkhags from the API, supports client/server-aware
  * pagination via `applyPagination`, and navigates to gewogs scoped by dzongkhag id.
  */
-import { useMemo, useState } from 'react'
+import { useMemo } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
 
@@ -16,6 +16,7 @@ import {
   rowActionsContainerClassName,
 } from '@/shared/components/TableRowActionButtons'
 import { TablePagination } from '@/shared/components/TablePagination'
+import { useListQueryState, withListReturnTo } from '@/shared/hooks/useListQueryState'
 import { useRouteCrudPermissions } from '@/shared/hooks/useRouteCrudPermissions'
 import { applyPagination } from '@/shared/utils/pagination'
 
@@ -74,9 +75,15 @@ function dzongkhagListPath(search: string, page: number, pageSize: number) {
 export function DzongkhagListPage() {
   const navigate = useNavigate()
   const crud = useRouteCrudPermissions('/master/dzongkhags', { subMenuNameHint: 'dzongkhag' })
-  const [dzongkhagSearch, setDzongkhagSearch] = useState('')
-  const [dzongkhagPage, setDzongkhagPage] = useState(1)
-  const [dzongkhagPageSize, setDzongkhagPageSize] = useState(10)
+  const {
+    search: dzongkhagSearch,
+    setSearch: setDzongkhagSearch,
+    page: dzongkhagPage,
+    setPage: setDzongkhagPage,
+    pageSize: dzongkhagPageSize,
+    setPageSize: setDzongkhagPageSize,
+    returnTo,
+  } = useListQueryState()
 
   // Refetch whenever search or pagination changes; `applyPagination` merges API totals with the current page slice.
   const dzongkhagQuery = useQuery({
@@ -109,12 +116,16 @@ export function DzongkhagListPage() {
   // Passes dzongkhag id in the path and display name in the query string for the gewog page header.
   const goToGewogList = (row: DzongkhagRow) => {
     if (!crud.canRead || !row.id) return
-    navigate(`/master/dzongkhag-gewog/${encodeURIComponent(row.id)}/gewogs?name=${encodeURIComponent(row.name)}`)
+    navigate(`/master/dzongkhag-gewog/${encodeURIComponent(row.id)}/gewogs?name=${encodeURIComponent(row.name)}`, {
+      state: withListReturnTo(returnTo),
+    })
   }
 
   const goToWorkshopList = (row: DzongkhagRow) => {
     if (!crud.canRead || !row.id) return
-    navigate(`/master/dzongkhags/${encodeURIComponent(row.id)}/workshops?name=${encodeURIComponent(row.name)}`)
+    navigate(`/master/dzongkhags/${encodeURIComponent(row.id)}/workshops?name=${encodeURIComponent(row.name)}`, {
+      state: withListReturnTo(returnTo),
+    })
   }
 
   return (
@@ -132,7 +143,6 @@ export function DzongkhagListPage() {
                 value={dzongkhagSearch}
                 onChange={(event) => {
                   setDzongkhagSearch(event.target.value);
-                  setDzongkhagPage(1); // New filter: always restart from the first page.
                 }}
                 placeholder="Search dzongkhag..."
               />
@@ -238,7 +248,6 @@ export function DzongkhagListPage() {
             }
             onPageSizeChange={(nextPageSize) => {
               setDzongkhagPageSize(nextPageSize);
-              setDzongkhagPage(1);
             }}
           />
         </CardContent>

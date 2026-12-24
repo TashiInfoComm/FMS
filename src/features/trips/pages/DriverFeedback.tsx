@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
 
 import { Badge } from '@/components/ui/badge'
@@ -23,6 +23,7 @@ import {
   rowActionsContainerClassName,
 } from '@/shared/components/TableRowActionButtons'
 import { TablePagination } from '@/shared/components/TablePagination'
+import { useListQueryState, withListReturnTo } from '@/shared/hooks/useListQueryState'
 import { useRouteCrudPermissions } from '@/shared/hooks/useRouteCrudPermissions'
 import { canShowRateDriverPage, formatTripStatusLabel } from '@/features/trips/lib/trip-form-utils'
 import { cn } from '@/lib/utils'
@@ -38,9 +39,8 @@ function feedbackBadgeClass(status: DriverFeedbackStatus) {
 export default function DriverFeedback() {
   const navigate = useNavigate()
   const crud = useRouteCrudPermissions('/trip/driver-feedback')
-  const [search, setSearch] = useState('')
-  const [page, setPage] = useState(1)
-  const [pageSize, setPageSize] = useState(10)
+  const { search, setSearch, page, setPage, pageSize, setPageSize, returnTo } =
+    useListQueryState()
 
   const listQuery = useQuery({
     queryKey: ['trips', 'driver-feedback', search, page, pageSize],
@@ -57,21 +57,17 @@ export default function DriverFeedback() {
     Math.max(1, Math.ceil(totalCount / Math.max(1, effectivePageSize)))
 
   useEffect(() => {
-    setPage(1)
-  }, [search, pageSize])
-
-  useEffect(() => {
     if (page > totalPages) setPage(totalPages)
   }, [page, totalPages])
 
   const openRateDriver = (row: (typeof rows)[number]) => {
     navigate(`/trip/driver-feedback/${encodeURIComponent(row.id)}/rate`, {
-      state: {
+      state: withListReturnTo(returnTo, {
         hasFeedback: row.feedbackStatus === 'Completed',
         driverName: row.driverName !== '—' ? row.driverName : undefined,
         feedbackLeg: row.pendingFeedbackLeg,
         pickupRequired: row.pickupRequired,
-      },
+      }),
     })
   }
 
@@ -88,7 +84,6 @@ export default function DriverFeedback() {
             search={search}
             onSearchChange={(next) => {
               setSearch(next)
-              setPage(1)
             }}
             searchPlaceholder="Search trip type, route, driver, vehicle…"
             searchAriaLabel="Search completed trips"
@@ -280,7 +275,6 @@ export default function DriverFeedback() {
             }
             onPageSizeChange={(nextPageSize) => {
               setPageSize(nextPageSize)
-              setPage(1)
             }}
           />
         </CardContent>

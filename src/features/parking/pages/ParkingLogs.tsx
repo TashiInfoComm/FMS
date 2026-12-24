@@ -63,6 +63,7 @@ import {
     rowActionsContainerClassName,
 } from '@/shared/components/TableRowActionButtons'
 import { useAccessControl } from '@/shared/hooks/useAccessControl'
+import { useListQueryState, withListReturnTo } from '@/shared/hooks/useListQueryState'
 import { useRouteCrudPermissions } from '@/shared/hooks/useRouteCrudPermissions'
 import {
     canShowDesignatedParkingLog,
@@ -291,10 +292,19 @@ export default function ParkingLogs() {
     const showDesignatedTypeFilter = userHandlesDesignatedVehicles(user)
     const canAddParkingLog = crud.canCreate && !designatedMtoParking
     const canViewParkingLogs = designatedMtoParking || !crud.isResolved || crud.canRead
-    const [search, setSearch] = useState('')
-    const [channel, setChannel] = useState('')
-    const [page, setPage] = useState(1)
-    const [pageSize, setPageSize] = useState(10)
+    const {
+        search,
+        setSearch,
+        page,
+        setPage,
+        pageSize,
+        setPageSize,
+        getFilter,
+        setFilter,
+        returnTo,
+    } = useListQueryState()
+    const channel = getFilter('channel')
+    const setChannel = (next: string) => setFilter('channel', next)
     const [dialogOpen, setDialogOpen] = useState(false)
     const [editingId, setEditingId] = useState<string | null>(null)
     const [deleteOpen, setDeleteOpen] = useState(false)
@@ -414,10 +424,6 @@ export default function ParkingLogs() {
         Math.max(1, Math.ceil(totalCount / Math.max(1, effectivePageSize)))
 
     useEffect(() => {
-        setPage(1)
-    }, [search, pageSize])
-
-    useEffect(() => {
         if (page > totalPages) setPage(totalPages)
     }, [page, totalPages])
 
@@ -457,7 +463,9 @@ export default function ParkingLogs() {
     }
 
     const onOpenDetail = (row: ParkingLogListRow) => {
-        navigate(`/parking/expense-log/${encodeURIComponent(row.id)}`)
+        navigate(`/parking/expense-log/${encodeURIComponent(row.id)}`, {
+            state: withListReturnTo(returnTo),
+        })
     }
 
     const onAskDelete = (row: ParkingLogListRow) => {
@@ -572,7 +580,6 @@ export default function ParkingLogs() {
                         search={search}
                         onSearchChange={(next) => {
                             setSearch(next)
-                            setPage(1)
                         }}
                         searchPlaceholder="Search logs"
                         searchAriaLabel="Search parking logs"
@@ -582,7 +589,6 @@ export default function ParkingLogs() {
                                     value={channel}
                                     onChange={(next) => {
                                         setChannel(next)
-                                        setPage(1)
                                     }}
                                 />
                             ) : null
@@ -796,7 +802,6 @@ export default function ParkingLogs() {
                         }
                         onPageSizeChange={(nextPageSize) => {
                             setPageSize(nextPageSize)
-                            setPage(1)
                         }}
                     />
                 </CardContent>

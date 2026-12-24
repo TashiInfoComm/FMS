@@ -16,6 +16,7 @@ import type {
   EmergencyIncidentRow,
   EmergencyIncidentVehicleType,
 } from '@/features/emergency-vehicle/lib/emergency-broadcast-types'
+import { formatEmergencyDeployFuelLevelLabel } from '@/features/emergency-vehicle/lib/emergency-broadcast-ui'
 
 export type EmergencyMasterOption = {
   value: string
@@ -630,6 +631,182 @@ function mapVehicleTypesFromList(list: unknown): EmergencyIncidentVehicleType[] 
     .filter((item): item is EmergencyIncidentVehicleType => item !== null)
 }
 
+function pickVehicleRegistration(record: ApiRecord): string {
+  const nestedVehicle = nestedRecord(record.vehicle)
+  return (
+    pickText(record, [
+      'vehicle_registration',
+      'vehicleRegistration',
+      'registration_number',
+      'registrationNumber',
+      'vehicle_label',
+      'vehicleLabel',
+      'vehicle_name',
+      'vehicleName',
+    ]) ||
+    (nestedVehicle
+      ? pickText(nestedVehicle, [
+          'registration_number',
+          'registrationNumber',
+          'vehicle_registration',
+          'vehicleRegistration',
+          'name',
+        ])
+      : '')
+  )
+}
+
+function readOdometerKm(record: ApiRecord, keys: string[]): number | null {
+  for (const key of keys) {
+    const value = toFiniteNumber(record[key])
+    if (value != null) return value
+  }
+  return null
+}
+
+function formatOdometerKmLabel(value: number | null): string {
+  if (value == null) return '—'
+  return `${value.toLocaleString()} km`
+}
+
+function formatOpeningFuelLevelLabel(record: ApiRecord): string {
+  const value = pickText(record, [
+    'opening_fuel_level',
+    'openingFuelLevel',
+  ])
+  return formatEmergencyDeployFuelLevelLabel(value)
+}
+
+function readClosingOdometerKm(record: ApiRecord): number | null {
+  return readOdometerKm(record, [
+    'closing_odometer_km',
+    'closingOdometerKm',
+    'closing_odometer',
+    'closingOdometer',
+    'end_odometer_km',
+    'endOdometerKm',
+  ])
+}
+
+function readClosingFuelLevel(record: ApiRecord): string {
+  return pickText(record, [
+    'closing_fuel_level',
+    'closingFuelLevel',
+    'end_fuel_level',
+    'endFuelLevel',
+  ]).toUpperCase()
+}
+
+function mapDeploymentVehicleRow(
+  deployment: ApiRecord,
+  vehicle: ApiRecord | null,
+  index: number,
+  fallbackAgencyName: string,
+  fallbackAgencyCode: string,
+  fallbackAgencyId: string,
+): EmergencyIncidentDeploymentItem {
+  const source = vehicle ?? deployment
+  const deploymentId =
+    pickText(deployment, ['id', 'deployment_id', 'deploymentId']) ||
+    `deployment-${index + 1}`
+  const vehicleId = vehicle
+    ? pickText(vehicle, ['id', 'vehicle_id', 'vehicleId'])
+    : ''
+  const registration = pickVehicleRegistration(source) || pickVehicleRegistration(deployment)
+  const vehicleType =
+    pickText(source, [
+      'vehicle_type_name',
+      'vehicleTypeName',
+      'vehicle_category',
+      'vehicleCategory',
+    ]) ||
+    pickText(deployment, [
+      'vehicle_type_name',
+      'vehicleTypeName',
+      'vehicle_category',
+      'vehicleCategory',
+    ])
+  const vehicleTypeId =
+    pickText(source, ['vehicle_type_id', 'vehicleTypeId']) ||
+    pickText(deployment, ['vehicle_type_id', 'vehicleTypeId'])
+  const vehiclesOffered =
+    toFiniteNumber(
+      deployment.vehicles_offered ??
+        deployment.vehiclesOffered ??
+        deployment.vehicle_count ??
+        deployment.vehicleCount,
+    ) ?? null
+  const deployedAt =
+    pickText(deployment, [
+      'deployed_at',
+      'deployedAt',
+      'start_date',
+      'startDate',
+      'created_at',
+      'createdAt',
+    ]) || undefined
+  const vehicleLabel = registration || '—'
+  const openingOdometerKm = readOdometerKm(source, [
+    'opening_odometer_km',
+    'openingOdometerKm',
+    'opening_odometer',
+    'openingOdometer',
+  ])
+  const closingOdometerKm =
+    readClosingOdometerKm(source) ?? readClosingOdometerKm(deployment)
+  const closingFuelLevel =
+    readClosingFuelLevel(source) || readClosingFuelLevel(deployment)
+  const closingDeploymentId =
+    (vehicle
+      ? pickText(vehicle, ['deployment_id', 'deploymentId'])
+      : '') || deploymentId
+  return {
+    id: vehicleId ? `${deploymentId}-${vehicleId}` : deploymentId,
+    deploymentId: closingDeploymentId,
+    agencyId:
+      pickText(deployment, ['agency_id', 'agencyId']) || fallbackAgencyId || undefined,
+    agencyName:
+      pickText(deployment, ['agency_name', 'agencyName', 'name']) ||
+      fallbackAgencyName ||
+      '—',
+    agencyCode:
+      pickText(deployment, ['agency_code', 'agencyCode', 'code']) ||
+      fallbackAgencyCode,
+    vehiclesOfferedLabel:
+      vehicleLabel !== '—'
+        ? vehicleLabel
+        : vehiclesOffered != null
+          ? `${vehiclesOffered}${vehicleType ? ` ${vehicleType}` : ''}`
+          : vehicleType || '—',
+    vehicleTypeId: vehicleTypeId || undefined,
+    vehicleTypeName: vehicleType || '—',
+    deploymentDateTimeLabel: deployedAt ? formatIsoDisplay(deployedAt) : '—',
+    statusLabel:
+      pickText(deployment, [
+        'status_label',
+        'statusLabel',
+        'deployment_status',
+        'deploymentStatus',
+        'status',
+      ]) || '—',
+    deployedAt,
+    deployedByName:
+      pickText(deployment, [
+        'deployed_by_name',
+        'deployedByName',
+        'deployed_by',
+        'deployedBy',
+      ]) || undefined,
+    openingOdometerKm,
+    openingOdometerLabel: formatOdometerKmLabel(openingOdometerKm),
+    openingFuelLevelLabel: formatOpeningFuelLevelLabel(source),
+    closingOdometerKm,
+    closingFuelLevel,
+    closingOdometerLabel: formatOdometerKmLabel(closingOdometerKm),
+    closingFuelLevelLabel: formatEmergencyDeployFuelLevelLabel(closingFuelLevel),
+  }
+}
+
 function mapDeploymentList(
   list: unknown,
   fallbackAgencyName = '',
@@ -637,84 +814,36 @@ function mapDeploymentList(
   fallbackAgencyId = '',
 ): EmergencyIncidentDeploymentItem[] {
   if (!Array.isArray(list) || list.length === 0) return []
-  return list
-    .map((item, index): EmergencyIncidentDeploymentItem | null => {
-      const nested = nestedRecord(item)
-      if (!nested) return null
-      const id =
-        pickText(nested, ['id', 'deployment_id', 'deploymentId']) ||
-        `deployment-${index + 1}`
-      const vehicle =
-        pickText(nested, [
-          'vehicle_registration',
-          'vehicleRegistration',
-          'registration_number',
-          'registrationNumber',
-          'vehicle_label',
-          'vehicleLabel',
-          'vehicle_name',
-          'vehicleName',
-        ]) || '—'
-      const vehicleType =
-        pickText(nested, [
-          'vehicle_type_name',
-          'vehicleTypeName',
-          'vehicle_category',
-          'vehicleCategory',
-        ]) || ''
-      const vehicleTypeId = pickText(nested, [
-        'vehicle_type_id',
-        'vehicleTypeId',
-      ])
-      const vehiclesOffered =
-        toFiniteNumber(
-          nested.vehicles_offered ??
-            nested.vehiclesOffered ??
-            nested.vehicle_count ??
-            nested.vehicleCount,
-        ) ?? null
-      const deployedAt =
-        pickText(nested, [
-          'deployed_at',
-          'deployedAt',
-          'start_date',
-          'startDate',
-          'created_at',
-          'createdAt',
-        ]) || undefined
-      return {
-        id,
-        agencyId:
-          pickText(nested, ['agency_id', 'agencyId']) || fallbackAgencyId || undefined,
-        agencyName:
-          pickText(nested, ['agency_name', 'agencyName', 'name']) ||
-          fallbackAgencyName ||
-          '—',
-        agencyCode:
-          pickText(nested, ['agency_code', 'agencyCode', 'code']) ||
+  return list.flatMap((item, index) => {
+    const nested = nestedRecord(item)
+    if (!nested) return []
+    const vehicles = Array.isArray(nested.vehicles) ? nested.vehicles : []
+    const vehicleRows = vehicles
+      .map((vehicle) => nestedRecord(vehicle))
+      .filter((vehicle): vehicle is ApiRecord => vehicle !== null)
+    if (vehicleRows.length === 0) {
+      return [
+        mapDeploymentVehicleRow(
+          nested,
+          null,
+          index,
+          fallbackAgencyName,
           fallbackAgencyCode,
-        vehiclesOfferedLabel:
-          vehiclesOffered != null
-            ? `${vehiclesOffered}${vehicleType ? ` ${vehicleType}` : ''}`
-            : vehicle !== '—'
-              ? vehicle
-              : vehicleType || '—',
-        vehicleTypeId: vehicleTypeId || undefined,
-        vehicleTypeName: vehicleType || '—',
-        deploymentDateTimeLabel: deployedAt ? formatIsoDisplay(deployedAt) : '—',
-        statusLabel:
-          pickText(nested, ['status_label', 'statusLabel', 'status']) || '—',
-        deployedAt,
-        deployedByName:
-          pickText(nested, [
-            'deployed_by_name',
-            'deployedByName',
-            'deployed_by',
-            'deployedBy',
-          ]) || undefined,
-      }
-    })
-    .filter((item): item is EmergencyIncidentDeploymentItem => item !== null)
+          fallbackAgencyId,
+        ),
+      ]
+    }
+    return vehicleRows.map((vehicle) =>
+      mapDeploymentVehicleRow(
+        nested,
+        vehicle,
+        index,
+        fallbackAgencyName,
+        fallbackAgencyCode,
+        fallbackAgencyId,
+      ),
+    )
+  })
 }
 
 function mapAssignmentAgencies(list: unknown): EmergencyIncidentAssignmentAgency[] {
@@ -1201,10 +1330,16 @@ export type DeclineEmergencyIncidentPayload = {
   response_notes: string
 }
 
+export type DeployEmergencyVehiclePayload = {
+  vehicle_id: string
+  opening_odometer_km: number
+  opening_fuel_level: string
+}
+
 export type DeployEmergencyIncidentPayload = {
-  vehicle_ids: string[]
   vehicle_type_id: string
   notes: string
+  vehicles: DeployEmergencyVehiclePayload[]
 }
 
 export async function declineEmergencyIncident(
@@ -1252,19 +1387,79 @@ export async function deployEmergencyIncident(
 ): Promise<unknown> {
   const trimmed = incidentId.trim()
   if (!trimmed) throw new Error('Missing emergency incident id')
-  if (payload.vehicle_ids.length === 0) {
-    throw new Error('Select at least one vehicle to deploy.')
-  }
   if (!payload.vehicle_type_id.trim()) {
     throw new Error('Vehicle type is required.')
   }
+  if (payload.vehicles.length === 0) {
+    throw new Error('Select at least one vehicle to deploy.')
+  }
+  const vehicles = payload.vehicles.map((vehicle) => {
+    const vehicleId = vehicle.vehicle_id.trim()
+    const fuelLevel = vehicle.opening_fuel_level.trim().toUpperCase()
+    if (!vehicleId) throw new Error('Vehicle is required.')
+    if (!Number.isFinite(vehicle.opening_odometer_km) || vehicle.opening_odometer_km < 0) {
+      throw new Error('Enter a valid opening odometer for each selected vehicle.')
+    }
+    if (!fuelLevel) {
+      throw new Error('Select an opening fuel level for each selected vehicle.')
+    }
+    return {
+      vehicle_id: vehicleId,
+      opening_odometer_km: vehicle.opening_odometer_km,
+      opening_fuel_level: fuelLevel,
+    }
+  })
   return apiPost<unknown, DeployEmergencyIncidentPayload>(
     `/emergency/incidents/${encodeURIComponent(trimmed)}/deploy`,
     {
-      vehicle_ids: [...payload.vehicle_ids],
       vehicle_type_id: payload.vehicle_type_id.trim(),
       notes: payload.notes.trim(),
+      vehicles,
     },
+  )
+}
+
+export type EmergencyClosingReadingPayload = {
+  deployment_id: string
+  closing_odometer_km: number
+  closing_fuel_level: string
+}
+
+export type EmergencyClosingReadingsPayload = {
+  deployments: EmergencyClosingReadingPayload[]
+}
+
+export async function submitEmergencyClosingReadings(
+  incidentId: string,
+  payload: EmergencyClosingReadingsPayload,
+): Promise<unknown> {
+  const trimmed = incidentId.trim()
+  if (!trimmed) throw new Error('Missing emergency incident id')
+  if (payload.deployments.length === 0) {
+    throw new Error('Enter closing readings for each deployed vehicle.')
+  }
+  const deployments = payload.deployments.map((deployment) => {
+    const deploymentId = deployment.deployment_id.trim()
+    const fuelLevel = deployment.closing_fuel_level.trim().toUpperCase()
+    if (!deploymentId) throw new Error('Deployment is required.')
+    if (
+      !Number.isFinite(deployment.closing_odometer_km) ||
+      deployment.closing_odometer_km < 0
+    ) {
+      throw new Error('Enter a valid end odometer for each deployed vehicle.')
+    }
+    if (!fuelLevel) {
+      throw new Error('Select an end fuel level for each deployed vehicle.')
+    }
+    return {
+      deployment_id: deploymentId,
+      closing_odometer_km: deployment.closing_odometer_km,
+      closing_fuel_level: fuelLevel,
+    }
+  })
+  return apiPost<unknown, EmergencyClosingReadingsPayload>(
+    `/emergency/incidents/${encodeURIComponent(trimmed)}/closing-readings`,
+    { deployments },
   )
 }
 
@@ -1339,6 +1534,12 @@ function mapAvailableVehicle(record: ApiRecord): EmergencyAvailableVehicle | nul
     vehicleTypeId:
       pickText(record, ['vehicle_type_id', 'vehicleTypeId']) ||
       (nestedType ? pickText(nestedType, ['id']) : ''),
+    currentOdometer: pickText(record, [
+      'odometer_reading',
+      'current_odometer_km',
+      'odometer',
+      'odo_meter',
+    ]),
   }
 }
 

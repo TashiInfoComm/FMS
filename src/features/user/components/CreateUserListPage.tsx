@@ -50,6 +50,7 @@ import {
 } from "@/shared/components/TableRowActionButtons";
 import { TablePagination } from "@/shared/components/TablePagination";
 import { useAccessControl } from "@/shared/hooks/useAccessControl";
+import { useListQueryState, withListReturnTo } from "@/shared/hooks/useListQueryState";
 import { useRouteCrudPermissions } from "@/shared/hooks/useRouteCrudPermissions";
 import { roleMatches } from "@/shared/lib/designated-mto-access";
 import { formatRealmRoleDisplayName } from "@/shared/lib/format-realm-role-display";
@@ -536,14 +537,30 @@ function UserRoleFilterSelect({
  * Route: `/users`. Fetches user list, applies server/client pagination metadata, gates UI by `canRead`/`canCreate`/`canDelete`.
  */
 export function CreateUserListPage() {
-  const [search, setSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState("");
-  const [roleFilter, setRoleFilter] = useState("");
-  const [org, setOrg] = useState<ReportOrgFilterValues>({
+  const {
+    search,
+    setSearch,
+    page,
+    setPage,
+    pageSize,
+    setPageSize,
+    getFilter,
+    setFilter,
+    setFilters,
+    returnTo,
+  } = useListQueryState();
+  const statusFilter = getFilter("status");
+  const roleFilter = getFilter("role");
+  const org: ReportOrgFilterValues = {
     ...EMPTY_REPORT_ORG_FILTER,
-  });
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+    agencyId: getFilter("agency_id"),
+    agencyCode: getFilter("agency_code"),
+    departmentId: getFilter("department_id"),
+    departmentCode: getFilter("department_code"),
+    divisionId: getFilter("division_id"),
+    divisionCode: getFilter("division_code"),
+    subDivisionId: getFilter("sub_division_id"),
+  };
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [accountAction, setAccountAction] = useState<{
@@ -721,7 +738,7 @@ export function CreateUserListPage() {
         />
         {crud.canCreate ? (
           <Button asChild className="w-full sm:w-auto">
-            <Link to="/users/add">
+            <Link to="/users/add" state={withListReturnTo(returnTo)}>
               <Plus className="mr-1 h-4 w-4" />
               Add New
             </Link>
@@ -736,8 +753,16 @@ export function CreateUserListPage() {
               <ReportOrgFilters
                 org={org}
                 onOrgChange={(next) => {
-                  setOrg((current) => ({ ...current, ...next }));
-                  setPage(1);
+                  const merged = { ...org, ...next };
+                  setFilters({
+                    agency_id: { value: merged.agencyId },
+                    agency_code: { value: merged.agencyCode },
+                    department_id: { value: merged.departmentId },
+                    department_code: { value: merged.departmentCode },
+                    division_id: { value: merged.divisionId },
+                    division_code: { value: merged.divisionCode },
+                    sub_division_id: { value: merged.subDivisionId },
+                  });
                 }}
               />
             ) : null}
@@ -747,15 +772,13 @@ export function CreateUserListPage() {
                 options={rolesQuery.data ?? []}
                 loading={rolesQuery.isLoading}
                 onValueChange={(next) => {
-                  setRoleFilter(next);
-                  setPage(1);
+                  setFilter("role", next);
                 }}
               />
               <UserStatusFilterSelect
                 value={statusFilter}
                 onValueChange={(next) => {
-                  setStatusFilter(next);
-                  setPage(1);
+                  setFilter("status", next);
                 }}
               />
               <div className="relative w-full max-w-sm">
@@ -764,7 +787,6 @@ export function CreateUserListPage() {
                   value={search}
                   onChange={(event) => {
                     setSearch(event.target.value);
-                    setPage(1);
                   }}
                   placeholder="Search name, username, email…"
                   className="pl-9"
@@ -849,7 +871,9 @@ export function CreateUserListPage() {
                             type="button"
                             disabled={!crud.canRead}
                             onClick={() =>
-                              navigate(`/users/${encodeURIComponent(user.id)}`)
+                              navigate(`/users/${encodeURIComponent(user.id)}`, {
+                                state: withListReturnTo(returnTo),
+                              })
                             }
                           />
                           <EditRowActionButton
@@ -858,6 +882,7 @@ export function CreateUserListPage() {
                             onClick={() =>
                               navigate(
                                 `/users/${encodeURIComponent(user.id)}/edit`,
+                                { state: withListReturnTo(returnTo) },
                               )
                             }
                           />
@@ -965,6 +990,7 @@ export function CreateUserListPage() {
                     {user.id ? (
                       <Link
                         to={`/users/${encodeURIComponent(user.id)}`}
+                        state={withListReturnTo(returnTo)}
                         className={viewLinkClassName}
                         aria-label="View user"
                       >
@@ -986,6 +1012,7 @@ export function CreateUserListPage() {
                     {user.id ? (
                       <Link
                         to={`/users/${encodeURIComponent(user.id)}/edit`}
+                        state={withListReturnTo(returnTo)}
                         className={editLinkClassName}
                         aria-label="Edit user"
                       >
@@ -1048,7 +1075,6 @@ export function CreateUserListPage() {
             }
             onPageSizeChange={(nextPageSize) => {
               setPageSize(nextPageSize);
-              setPage(1);
             }}
           />
         </CardContent>

@@ -28,6 +28,7 @@ import {
 } from '@/shared/components/TableRowActionButtons'
 import { TablePagination } from '@/shared/components/TablePagination'
 import { applyPagination } from '@/shared/utils/pagination'
+import { useListQueryState } from '@/shared/hooks/useListQueryState'
 import { useRouteCrudPermissions } from '@/shared/hooks/useRouteCrudPermissions'
 import { showErrorToast, showSuccessToast } from '@/shared/lib/toast'
 
@@ -190,9 +191,7 @@ function listPath(search: string, page: number, pageSize: number) {
 
 /** Paginated CRUD for vehicle emission renewal amounts (`/master/vehicle-emissions`). */
 function VehicleEmissionRenewalAmount() {
-  const [search, setSearch] = useState('')
-  const [page, setPage] = useState(1)
-  const [pageSize, setPageSize] = useState(10)
+  const { search, setSearch, page, setPage, pageSize, setPageSize } = useListQueryState()
   const [dialogOpen, setDialogOpen] = useState(false)
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [editingRow, setEditingRow] = useState<EmissionAmountRow | null>(null)
@@ -580,7 +579,6 @@ function VehicleEmissionRenewalAmount() {
                 value={search}
                 onChange={(event) => {
                   setSearch(event.target.value)
-                  setPage(1)
                 }}
                 placeholder="Search emission amounts..."
                 className="pl-9"
@@ -752,7 +750,6 @@ function VehicleEmissionRenewalAmount() {
             onPageChange={(nextPage) => setPage(Math.max(1, Math.min(nextPage, totalPages)))}
             onPageSizeChange={(nextPageSize) => {
               setPageSize(nextPageSize)
-              setPage(1)
             }}
           />
         </CardContent>

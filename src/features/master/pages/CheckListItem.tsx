@@ -26,6 +26,7 @@ import {
 } from '@/shared/components/TableRowActionButtons'
 import { TablePagination } from '@/shared/components/TablePagination'
 import { applyPagination } from '@/shared/utils/pagination'
+import { useListQueryState } from '@/shared/hooks/useListQueryState'
 import { useRouteCrudPermissions } from '@/shared/hooks/useRouteCrudPermissions'
 import { showErrorToast, showSuccessToast } from '@/shared/lib/toast'
 
@@ -109,9 +110,7 @@ function listPath(search: string, page: number, pageSize: number) {
 
 /** Paginated CRUD for checklist items (`/master/item-names`). */
 function CheckListItem() {
-  const [search, setSearch] = useState('')
-  const [page, setPage] = useState(1)
-  const [pageSize, setPageSize] = useState(10)
+  const { search, setSearch, page, setPage, pageSize, setPageSize } = useListQueryState()
   const [dialogOpen, setDialogOpen] = useState(false)
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [editingCode, setEditingCode] = useState<string | null>(null)
@@ -407,7 +406,6 @@ function CheckListItem() {
                 value={search}
                 onChange={(event) => {
                   setSearch(event.target.value)
-                  setPage(1)
                 }}
                 placeholder="Search checklist items..."
                 className="pl-9"
@@ -575,7 +573,6 @@ function CheckListItem() {
             }
             onPageSizeChange={(nextPageSize) => {
               setPageSize(nextPageSize)
-              setPage(1)
             }}
           />
         </CardContent>

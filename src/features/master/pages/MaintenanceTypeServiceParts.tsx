@@ -2,7 +2,7 @@
  * Route: `/master/maintenance-type/:maintenanceTypeId/service-parts`.
  * Read-only service and parts list for one maintenance type.
  */
-import { useMemo, useState } from 'react'
+import { useMemo } from 'react'
 import { useParams, useSearchParams } from 'react-router-dom'
 import { Search } from 'lucide-react'
 import { useQuery } from '@tanstack/react-query'
@@ -13,6 +13,7 @@ import { apiGet } from '@/services/apiClient'
 import { BackToListButton } from '@/shared/components/BackToListButton'
 import { PageHeader } from '@/shared/components/PageHeader'
 import { TablePagination } from '@/shared/components/TablePagination'
+import { useListQueryState } from '@/shared/hooks/useListQueryState'
 import { useRouteCrudPermissions } from '@/shared/hooks/useRouteCrudPermissions'
 import { applyPagination } from '@/shared/utils/pagination'
 
@@ -128,9 +129,7 @@ export function MaintenanceTypeServiceParts() {
   const maintenanceTypeName = searchParams.get('name') ?? ''
   const displayName = maintenanceTypeName || 'this'
 
-  const [search, setSearch] = useState('')
-  const [page, setPage] = useState(1)
-  const [pageSize, setPageSize] = useState(10)
+  const { search, setSearch, page, setPage, pageSize, setPageSize } = useListQueryState()
   const crud = useRouteCrudPermissions('/master/maintenance-type')
 
   const listQuery = useQuery({
@@ -186,7 +185,6 @@ export function MaintenanceTypeServiceParts() {
                 value={search}
                 onChange={(event) => {
                   setSearch(event.target.value)
-                  setPage(1)
                 }}
                 placeholder="Search service and parts..."
                 className="pl-9"
@@ -267,7 +265,6 @@ export function MaintenanceTypeServiceParts() {
             onPageChange={(nextPage) => setPage(Math.max(1, Math.min(nextPage, totalPages)))}
             onPageSizeChange={(nextPageSize) => {
               setPageSize(nextPageSize)
-              setPage(1)
             }}
           />
         </CardContent>

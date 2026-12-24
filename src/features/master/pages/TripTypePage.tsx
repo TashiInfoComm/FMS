@@ -20,6 +20,7 @@ import {
 } from '@/shared/components/TableRowActionButtons'
 import { TablePagination } from '@/shared/components/TablePagination'
 import { applyPagination } from '@/shared/utils/pagination'
+import { useListQueryState } from '@/shared/hooks/useListQueryState'
 import { useRouteCrudPermissions } from '@/shared/hooks/useRouteCrudPermissions'
 import { showErrorToast, showSuccessToast } from '@/shared/lib/toast'
 
@@ -93,9 +94,7 @@ function listPath(search: string, page: number, pageSize: number) {
 
 /** Paginated CRUD for trip types (`/master/trip-types`). */
 export function TripTypePage() {
-  const [search, setSearch] = useState('')
-  const [page, setPage] = useState(1)
-  const [pageSize, setPageSize] = useState(10)
+  const { search, setSearch, page, setPage, pageSize, setPageSize } = useListQueryState()
   const [dialogOpen, setDialogOpen] = useState(false)
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [editingCode, setEditingCode] = useState<string | null>(null)
@@ -396,7 +395,6 @@ export function TripTypePage() {
                 value={search}
                 onChange={(event) => {
                   setSearch(event.target.value);
-                  setPage(1);
                 }}
                 placeholder="Search trip type..."
                 className="pl-9"
@@ -529,7 +527,6 @@ export function TripTypePage() {
             }
             onPageSizeChange={(nextPageSize) => {
               setPageSize(nextPageSize);
-              setPage(1);
             }}
           />
         </CardContent>

@@ -26,6 +26,7 @@ import {
 } from '@/shared/components/TableRowActionButtons'
 import { TablePagination } from '@/shared/components/TablePagination'
 import { applyPagination } from '@/shared/utils/pagination'
+import { useListQueryState } from '@/shared/hooks/useListQueryState'
 import { useRouteCrudPermissions } from '@/shared/hooks/useRouteCrudPermissions'
 import { showErrorToast, showSuccessToast } from '@/shared/lib/toast'
 
@@ -110,9 +111,7 @@ function listPath(search: string, page: number, pageSize: number) {
 
 /** Paginated CRUD for vehicle designated usage types (`/master/usage-types`). */
 export function VehicleDesignatedTypePage() {
-  const [search, setSearch] = useState('')
-  const [page, setPage] = useState(1)
-  const [pageSize, setPageSize] = useState(10)
+  const { search, setSearch, page, setPage, pageSize, setPageSize } = useListQueryState()
   const [dialogOpen, setDialogOpen] = useState(false)
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [editingCode, setEditingCode] = useState<string | null>(null)
@@ -398,7 +397,6 @@ export function VehicleDesignatedTypePage() {
                 value={search}
                 onChange={(event) => {
                   setSearch(event.target.value)
-                  setPage(1)
                 }}
                 placeholder="Search vehicle designated type..."
                 className="pl-9"
@@ -502,7 +500,6 @@ export function VehicleDesignatedTypePage() {
             onPageChange={(nextPage) => setPage(Math.max(1, Math.min(nextPage, totalPages)))}
             onPageSizeChange={(nextPageSize) => {
               setPageSize(nextPageSize)
-              setPage(1)
             }}
           />
         </CardContent>

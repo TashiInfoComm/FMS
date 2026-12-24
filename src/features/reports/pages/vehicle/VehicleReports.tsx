@@ -23,6 +23,7 @@ import {
 } from '@/shared/components/MobileListCard'
 import { PageHeader } from '@/shared/components/PageHeader'
 import { TablePagination } from '@/shared/components/TablePagination'
+import { useListQueryState } from '@/shared/hooks/useListQueryState'
 import { showErrorToast } from '@/shared/lib/toast'
 
 const REPORT_TABS = [
@@ -51,10 +52,10 @@ function vehicleStatusBadgeClass(status: string): string {
 
 export default function VehicleReports() {
   const commonFilters = useReportCommonFilters()
-  const [activeTab, setActiveTab] = useState<ReportTab>('register')
-  const [search, setSearch] = useState('')
-  const [page, setPage] = useState(1)
-  const [pageSize, setPageSize] = useState(10)
+  const { search, setSearch, page, setPage, pageSize, setPageSize, getFilter, setFilters } =
+    useListQueryState()
+  const tabParam = getFilter('tab')
+  const activeTab: ReportTab = tabParam === 'performance' ? 'performance' : 'register'
   const [exportingFormat, setExportingFormat] = useState<VehicleReportExportFormat | null>(null)
 
   const listQueryKey = [
@@ -104,19 +105,8 @@ export default function VehicleReports() {
   const serialBase = vehicleReportQuery.data?.serialBase ?? (page - 1) * pageSize
 
   useEffect(() => {
-    setPage(1)
-  }, [
-    search,
-    pageSize,
-    activeTab,
-    commonFilters.fromDate,
-    commonFilters.toDate,
-    commonFilters.agencyId,
-  ])
-
-  useEffect(() => {
     if (page > totalPages) setPage(totalPages)
-  }, [page, totalPages])
+  }, [page, setPage, totalPages])
 
   const handleExport = async (format: VehicleReportExportFormat) => {
     if (exportingFormat) return
@@ -184,8 +174,10 @@ export default function VehicleReports() {
         tabs={REPORT_TABS}
         value={activeTab}
         onValueChange={(next) => {
-          setActiveTab(next)
-          setSearch('')
+          setFilters({
+            tab: { value: next, defaultValue: 'register' },
+            search: { value: '' },
+          })
         }}
         aria-label="Vehicle report sections"
       />
@@ -350,7 +342,6 @@ export default function VehicleReports() {
               onPageChange={(nextPage) => setPage(Math.max(1, Math.min(nextPage, totalPages)))}
               onPageSizeChange={(nextPageSize) => {
                 setPageSize(nextPageSize)
-                setPage(1)
               }}
             />
           </CardContent>

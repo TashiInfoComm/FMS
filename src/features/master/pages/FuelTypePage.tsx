@@ -33,6 +33,7 @@ import {
 } from "@/shared/components/TableRowActionButtons";
 import { TablePagination } from "@/shared/components/TablePagination";
 import { applyPagination } from "@/shared/utils/pagination";
+import { useListQueryState } from "@/shared/hooks/useListQueryState";
 import { useRouteCrudPermissions } from "@/shared/hooks/useRouteCrudPermissions";
 import { showErrorToast, showSuccessToast } from "@/shared/lib/toast";
 
@@ -128,9 +129,8 @@ function listPath(search: string, page: number, pageSize: number) {
 
 /** Same UX pattern as DestinationPage but bound to `/master/fuel-types` endpoints and row shape. */
 export function FuelTypePage() {
-  const [search, setSearch] = useState("");
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const { search, setSearch, page, setPage, pageSize, setPageSize } =
+    useListQueryState();
   const [dialogOpen, setDialogOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [editingCode, setEditingCode] = useState<string | null>(null);
@@ -488,7 +488,6 @@ export function FuelTypePage() {
                 value={search}
                 onChange={(event) => {
                   setSearch(event.target.value);
-                  setPage(1);
                 }}
                 placeholder="Search fuel type..."
                 className="pl-9"
@@ -610,7 +609,6 @@ export function FuelTypePage() {
             }
             onPageSizeChange={(nextPageSize) => {
               setPageSize(nextPageSize);
-              setPage(1);
             }}
           />
         </CardContent>

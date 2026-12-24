@@ -62,6 +62,24 @@ export function WorkshopPage() {
         relatedField: 'dzongkhag_id',
         relatedObjectKeys: ['dzongkhag'],
         relatedIdKeys: ['dzongkhag_id', 'dzongkhagId'],
+        extraFields: [
+          {
+            name: 'email',
+            label: 'Email',
+            payloadKey: 'email',
+            required: true,
+            inputType: 'email',
+            placeholder: 'Enter email',
+          },
+          {
+            name: 'contact_number',
+            label: 'Contact number',
+            payloadKey: 'contact_number',
+            required: true,
+            inputType: 'tel',
+            placeholder: 'Enter contact number',
+          },
+        ],
         fetchOptions: fetchDzongkhagOptions,
       }}
     />

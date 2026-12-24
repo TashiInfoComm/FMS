@@ -11,7 +11,6 @@ import { cn } from '@/lib/utils'
 
 type ServicesPartsTableProps = {
   items: MaintenanceLineItem[]
-  total: number
   title?: string
   editable?: boolean
   servicePartOptions?: ServicePartOption[]
@@ -21,6 +20,7 @@ type ServicesPartsTableProps = {
   isRowLocked?: (row: MaintenanceLineItem) => boolean
   isServicePartLocked?: (row: MaintenanceLineItem) => boolean
   isQuantityLocked?: (row: MaintenanceLineItem) => boolean
+  isUnitPriceLocked?: (row: MaintenanceLineItem) => boolean
   isNotesLocked?: (row: MaintenanceLineItem) => boolean
   isDeleteHidden?: (row: MaintenanceLineItem) => boolean
   className?: string
@@ -31,7 +31,6 @@ const selectClassName =
 
 export function ServicesPartsTable({
   items,
-  total,
   title = 'Services & Parts',
   editable = false,
   servicePartOptions = [],
@@ -41,6 +40,7 @@ export function ServicesPartsTable({
   isRowLocked,
   isServicePartLocked,
   isQuantityLocked,
+  isUnitPriceLocked,
   isNotesLocked,
   isDeleteHidden,
   className,
@@ -62,6 +62,11 @@ export function ServicesPartsTable({
 
   const handleNotesChange = (row: MaintenanceLineItem, notes: string) => {
     onItemChange?.(row.id, { ...row, notes })
+  }
+
+  const handleUnitPriceChange = (row: MaintenanceLineItem, rawValue: string) => {
+    const unitPrice = Math.max(0, Number(rawValue) || 0)
+    onItemChange?.(row.id, { ...row, unitPrice })
   }
 
   return (
@@ -86,9 +91,8 @@ export function ServicesPartsTable({
               <th className="bg-[#f6f6f7] px-4 py-3 text-left font-semibold">Service / Part</th>
               <th className="w-28 bg-[#f6f6f7] px-4 py-3 text-left font-semibold">Qty</th>
               <th className="w-36 bg-[#f6f6f7] px-4 py-3 text-right font-semibold">
-                EGP Unit Price
+                Unit price
               </th>
-              <th className="w-36 bg-[#f6f6f7] px-4 py-3 text-right font-semibold">Total</th>
               <th className="bg-[#f6f6f7] px-4 py-3 text-left font-semibold">Notes</th>
               {editable ? (
                 <th className="w-20 bg-[#f6f6f7] px-4 py-3 text-center font-semibold">
@@ -101,7 +105,7 @@ export function ServicesPartsTable({
             {items.length === 0 ? (
               <tr className="border-t border-[var(--fms-strokes)]">
                 <td
-                  colSpan={editable ? 7 : 6}
+                  colSpan={editable ? 6 : 5}
                   className="px-4 py-6 text-center text-[var(--fms-text-subheading)]"
                 >
                   No line items added.
@@ -119,6 +123,10 @@ export function ServicesPartsTable({
                       Boolean(isServicePartLocked?.(row)) || rowLocked
                     const quantityLocked =
                       Boolean(isQuantityLocked?.(row)) || rowLocked
+                    const unitPriceLocked =
+                      isUnitPriceLocked == null
+                        ? true
+                        : Boolean(isUnitPriceLocked(row)) || rowLocked
                     const notesLocked = Boolean(isNotesLocked?.(row)) || rowLocked
                     const deleteHidden =
                       Boolean(isDeleteHidden?.(row)) || rowLocked
@@ -161,14 +169,22 @@ export function ServicesPartsTable({
                     )}
                   </td>
                   <td className="px-4 py-3 text-right align-top">
-                    {row.servicePartId || !editable || row.unitPrice > 0
-                      ? formatNuAmount(row.unitPrice)
-                      : '—'}
-                  </td>
-                  <td className="px-4 py-3 text-right align-top">
-                    {row.servicePartId || !editable || row.unitPrice > 0
-                      ? formatNuAmount(row.quantity * row.unitPrice)
-                      : '—'}
+                    {editable && !unitPriceLocked ? (
+                      <Input
+                        type="number"
+                        min={0}
+                        step="0.01"
+                        value={row.unitPrice}
+                        onChange={(event) =>
+                          handleUnitPriceChange(row, event.target.value)
+                        }
+                        className="h-10 bg-white text-right"
+                      />
+                    ) : row.servicePartId || !editable || row.unitPrice > 0 ? (
+                      formatNuAmount(row.unitPrice)
+                    ) : (
+                      '—'
+                    )}
                   </td>
                   <td className="px-4 py-3 align-top">
                     {editable && !notesLocked ? (
@@ -206,18 +222,6 @@ export function ServicesPartsTable({
                 </tr>
               ))
             )}
-            <tr className="border-t border-[var(--fms-strokes)] bg-[#fafafa]">
-              <td
-                colSpan={5}
-                className="px-4 py-3 font-semibold text-[var(--fms-text-header)]"
-              >
-                Estimated Work order cost
-              </td>
-              <td className="px-4 py-3 text-right font-semibold text-[var(--fms-text-header)]">
-                {formatNuAmount(total)}
-              </td>
-              {editable ? <td className="px-4 py-3" /> : null}
-            </tr>
           </tbody>
         </table>
       </div>

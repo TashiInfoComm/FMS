@@ -27,6 +27,7 @@ import {
   rowActionsContainerClassName,
 } from '@/shared/components/TableRowActionButtons'
 import { TablePagination } from '@/shared/components/TablePagination'
+import { useListQueryState, withListReturnTo } from '@/shared/hooks/useListQueryState'
 import { showErrorToast, showSuccessToast } from '@/shared/lib/toast'
 
 const TABLE_COLUMN_COUNT = 6
@@ -34,10 +35,19 @@ const TABLE_COLUMN_COUNT = 6
 function DesignatedVehicle() {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
-  const [search, setSearch] = useState('')
-  const [designationType, setDesignationType] = useState('')
-  const [page, setPage] = useState(1)
-  const [pageSize, setPageSize] = useState(10)
+  const {
+    search,
+    setSearch,
+    page,
+    setPage,
+    pageSize,
+    setPageSize,
+    getFilter,
+    setFilter,
+    returnTo,
+  } = useListQueryState()
+  const designationType = getFilter('designation_type')
+  const setDesignationType = (next: string) => setFilter('designation_type', next)
   const [assignOpen, setAssignOpen] = useState(false)
   const [assignMode, setAssignMode] = useState<'create' | 'edit'>('create')
   const [editVehicleId, setEditVehicleId] = useState<string | null>(null)
@@ -54,10 +64,6 @@ function DesignatedVehicle() {
   const effectivePageSize = listQuery.data?.effectivePageSize ?? pageSize
   const totalPages =
     listQuery.data?.totalPages ?? Math.max(1, Math.ceil(totalCount / Math.max(1, effectivePageSize)))
-
-  useEffect(() => {
-    setPage(1)
-  }, [search, designationType, pageSize])
 
   useEffect(() => {
     if (page > totalPages) setPage(totalPages)
@@ -94,7 +100,7 @@ function DesignatedVehicle() {
       return
     }
     navigate(`/vehicle/list/${encodeURIComponent(vehicleId)}`, {
-      state: { fromDesignatedList: true },
+      state: withListReturnTo(returnTo, { fromDesignatedList: true }),
     })
   }
 
@@ -274,7 +280,6 @@ function DesignatedVehicle() {
               onPageChange={setPage}
               onPageSizeChange={(next) => {
                 setPageSize(next)
-                setPage(1)
               }}
             />
           ) : null}

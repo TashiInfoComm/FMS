@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Building2,
   CalendarDays,
@@ -9,7 +9,7 @@ import {
   Truck,
   Users,
 } from 'lucide-react'
-import { useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
 
 import { Button } from '@/components/ui/button'
@@ -21,17 +21,31 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import { Input } from '@/components/ui/input'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 import { EmergencyBroadcastStatusCell } from '@/features/emergency-vehicle/components/EmergencyBroadcastStatusCell'
 import { EmergencyLocationMapView } from '@/features/emergency-vehicle/components/EmergencyLocationMapView'
 import type {
   EmergencyIncidentAssignment,
+  EmergencyIncidentDeploymentItem,
   EmergencyIncidentDetail,
 } from '@/features/emergency-vehicle/lib/emergency-broadcast-types'
+import {
+  EMERGENCY_DEPLOY_FUEL_LEVEL_OPTIONS,
+  isEmergencyDeployFuelLevel,
+} from '@/features/emergency-vehicle/lib/emergency-broadcast-ui'
 import {
   canCancelOrCloseEmergencyIncident,
   fetchEmergencyIncidentById,
   formatEmergencyIncidentDateTime,
   isEmergencyDeployFullyCovered,
+  submitEmergencyClosingReadings,
 } from '@/features/emergency-vehicle/lib/emergency-incidents-api'
 import { mapUserDetailFields } from '@/features/user/lib/users-api'
 import { cn } from '@/lib/utils'
@@ -39,6 +53,8 @@ import { useUserStore } from '@/services/user-store'
 import { BackToListButton } from '@/shared/components/BackToListButton'
 import { ListPanelMessage } from '@/shared/components/MobileListCard'
 import { DetailFieldBoxSkeleton } from '@/shared/components/detail-loading'
+import { useAccessControl } from '@/shared/hooks/useAccessControl'
+import { showErrorToast, showSuccessToast } from '@/shared/lib/toast'
 
 function resolveSessionAgency(user: Record<string, unknown> | null): {
   id: string
@@ -149,6 +165,30 @@ function respondedPercent(detail: EmergencyIncidentDetail): string {
   return `${Math.round((detail.agenciesResponded / detail.agenciesNotified) * 100)}%`
 }
 
+type ClosingReadingDraft = {
+  closingOdometer: string
+  closingFuelLevel: string
+}
+
+function hasSavedClosingReadings(deployment: EmergencyIncidentDeploymentItem) {
+  return (
+    deployment.closingOdometerKm != null && Boolean(deployment.closingFuelLevel.trim())
+  )
+}
+
+function isDeployingAgency(
+  deployment: EmergencyIncidentDeploymentItem,
+  sessionAgency: { id: string; name: string },
+) {
+  if (sessionAgency.id && deployment.agencyId) {
+    return deployment.agencyId === sessionAgency.id
+  }
+  if (sessionAgency.name && deployment.agencyName && deployment.agencyName !== '—') {
+    return deployment.agencyName.trim().toLowerCase() === sessionAgency.name.trim().toLowerCase()
+  }
+  return false
+}
+
 function AssignmentDetailCard({
   assignment,
   index,
@@ -157,6 +197,9 @@ function AssignmentDetailCard({
   statusLabel,
   fallbackDescription,
   endDate,
+  incidentId,
+  canEditClosingReadings,
+  sessionAgency,
 }: {
   assignment: EmergencyIncidentAssignment
   index: number
@@ -165,12 +208,94 @@ function AssignmentDetailCard({
   statusLabel: string
   fallbackDescription: string
   endDate: string
+  incidentId: string
+  canEditClosingReadings: boolean
+  sessionAgency: { id: string; name: string }
 }) {
+  const queryClient = useQueryClient()
   const [mapOpen, setMapOpen] = useState(false)
+  const [closingDrafts, setClosingDrafts] = useState<Record<string, ClosingReadingDraft>>({})
+  const [closingReadingsSaved, setClosingReadingsSaved] = useState(false)
   const hasCoordinates = assignment.latitude != null && assignment.longitude != null
   const vehicleLabel =
     assignment.vehicleTypes.map((type) => type.name).filter(Boolean).join(', ') || '—'
   const notes = assignment.notes.trim() || fallbackDescription || '—'
+  const incidentClosed = status === 'closed'
+  const editableDeployments = assignment.agencies.flatMap((agency) =>
+    (Array.isArray(agency.deployments) ? agency.deployments : []).filter((deployment) =>
+      isDeployingAgency(deployment, sessionAgency),
+    ),
+  )
+  const allClosingReadingsSaved =
+    closingReadingsSaved ||
+    (editableDeployments.length > 0 &&
+      editableDeployments.every((deployment) => hasSavedClosingReadings(deployment)))
+
+  useEffect(() => {
+    setClosingDrafts((current) => {
+      const next = { ...current }
+      for (const deployment of editableDeployments) {
+        if (next[deployment.id]) continue
+        next[deployment.id] = {
+          closingOdometer:
+            deployment.closingOdometerKm != null ? String(deployment.closingOdometerKm) : '',
+          closingFuelLevel: deployment.closingFuelLevel,
+        }
+      }
+      return next
+    })
+  }, [assignment])
+
+  const closingMutation = useMutation({
+    mutationFn: () =>
+      submitEmergencyClosingReadings(incidentId, {
+        deployments: editableDeployments.map((deployment) => {
+          const draft = closingDrafts[deployment.id]
+          return {
+            deployment_id: deployment.deploymentId,
+            closing_odometer_km: Number(draft?.closingOdometer),
+            closing_fuel_level: draft?.closingFuelLevel ?? '',
+          }
+        }),
+      }),
+    onSuccess: async () => {
+      setClosingReadingsSaved(true)
+      await queryClient.invalidateQueries({ queryKey: ['emergency', 'incidents'] })
+      showSuccessToast('Closing readings saved')
+    },
+    onError: (error) => {
+      showErrorToast(error, 'Could not save closing readings')
+    },
+  })
+
+  const saveClosingReadings = () => {
+    if (editableDeployments.length === 0) {
+      showErrorToast('No deployed vehicles available to update.')
+      return
+    }
+    for (const deployment of editableDeployments) {
+      const draft = closingDrafts[deployment.id]
+      const odometer = Number(draft?.closingOdometer)
+      if (!draft?.closingOdometer.trim() || !Number.isFinite(odometer) || odometer < 0) {
+        showErrorToast(`Enter end odometer for ${deployment.vehiclesOfferedLabel}.`)
+        return
+      }
+      if (
+        deployment.openingOdometerKm != null &&
+        odometer < deployment.openingOdometerKm
+      ) {
+        showErrorToast(
+          `End odometer for ${deployment.vehiclesOfferedLabel} cannot be less than the opening odometer.`,
+        )
+        return
+      }
+      if (!isEmergencyDeployFuelLevel((draft.closingFuelLevel ?? '').trim().toUpperCase())) {
+        showErrorToast(`Select end fuel level for ${deployment.vehiclesOfferedLabel}.`)
+        return
+      }
+    }
+    closingMutation.mutate()
+  }
 
   return (
     <>
@@ -322,12 +447,36 @@ function AssignmentDetailCard({
                                     Deployed By
                                   </th>
                                   <th className="px-3 py-2 text-left text-xs font-semibold tracking-wide uppercase">
+                                    Opening Odometer
+                                  </th>
+                                  <th className="px-3 py-2 text-left text-xs font-semibold tracking-wide uppercase">
+                                    Opening Fuel
+                                  </th>
+                                  {incidentClosed ? (
+                                    <>
+                                      <th className="px-3 py-2 text-left text-xs font-semibold tracking-wide uppercase">
+                                        End Odometer
+                                      </th>
+                                      <th className="px-3 py-2 text-left text-xs font-semibold tracking-wide uppercase">
+                                        End Fuel
+                                      </th>
+                                    </>
+                                  ) : null}
+                                  <th className="px-3 py-2 text-left text-xs font-semibold tracking-wide uppercase">
                                     Status
                                   </th>
                                 </tr>
                               </thead>
                               <tbody>
-                                {deployments.map((deployment) => (
+                                {deployments.map((deployment) => {
+                                  const canEditRow =
+                                    incidentClosed &&
+                                    canEditClosingReadings &&
+                                    isDeployingAgency(deployment, sessionAgency) &&
+                                    !closingReadingsSaved &&
+                                    !hasSavedClosingReadings(deployment)
+                                  const draft = closingDrafts[deployment.id]
+                                  return (
                                   <tr
                                     key={deployment.id}
                                     className="border-t border-[var(--fms-strokes)]"
@@ -344,16 +493,113 @@ function AssignmentDetailCard({
                                     <td className="px-3 py-2 text-[var(--fms-text-header)]">
                                       {deployment.deployedByName || '—'}
                                     </td>
+                                    <td className="px-3 py-2 text-[var(--fms-text-header)]">
+                                      {deployment.openingOdometerLabel}
+                                    </td>
+                                    <td className="px-3 py-2 text-[var(--fms-text-header)]">
+                                      {deployment.openingFuelLevelLabel}
+                                    </td>
+                                    {incidentClosed ? (
+                                      <>
+                                        <td className="px-3 py-2 text-[var(--fms-text-header)]">
+                                          {canEditRow ? (
+                                            <Input
+                                              type="number"
+                                              min={0}
+                                              value={draft?.closingOdometer ?? ''}
+                                              onChange={(event) =>
+                                                setClosingDrafts((current) => ({
+                                                  ...current,
+                                                  [deployment.id]: {
+                                                    closingOdometer: event.target.value,
+                                                    closingFuelLevel:
+                                                      current[deployment.id]?.closingFuelLevel ??
+                                                      deployment.closingFuelLevel,
+                                                  },
+                                                }))
+                                              }
+                                              placeholder="e.g. 45300"
+                                              disabled={closingMutation.isPending}
+                                              aria-label={`End odometer for ${deployment.vehiclesOfferedLabel}`}
+                                              className="h-9 min-w-32 bg-white"
+                                            />
+                                          ) : (
+                                            deployment.closingOdometerLabel
+                                          )}
+                                        </td>
+                                        <td className="px-3 py-2 text-[var(--fms-text-header)]">
+                                          {canEditRow ? (
+                                            <Select
+                                              value={
+                                                draft?.closingFuelLevel
+                                                  ? draft.closingFuelLevel
+                                                  : undefined
+                                              }
+                                              onValueChange={(value) =>
+                                                setClosingDrafts((current) => ({
+                                                  ...current,
+                                                  [deployment.id]: {
+                                                    closingOdometer:
+                                                      current[deployment.id]?.closingOdometer ??
+                                                      (deployment.closingOdometerKm != null
+                                                        ? String(deployment.closingOdometerKm)
+                                                        : ''),
+                                                    closingFuelLevel: value,
+                                                  },
+                                                }))
+                                              }
+                                              disabled={closingMutation.isPending}
+                                            >
+                                              <SelectTrigger
+                                                className="h-9 min-w-36 bg-white"
+                                                aria-label={`End fuel for ${deployment.vehiclesOfferedLabel}`}
+                                              >
+                                                <SelectValue placeholder="Select fuel level" />
+                                              </SelectTrigger>
+                                              <SelectContent>
+                                                {EMERGENCY_DEPLOY_FUEL_LEVEL_OPTIONS.map((option) => (
+                                                  <SelectItem key={option.value} value={option.value}>
+                                                    {option.label}
+                                                  </SelectItem>
+                                                ))}
+                                              </SelectContent>
+                                            </Select>
+                                          ) : (
+                                            deployment.closingFuelLevelLabel
+                                          )}
+                                        </td>
+                                      </>
+                                    ) : null}
                                     <td className="px-3 py-2">
                                       <span className="inline-flex rounded-full bg-[#d0fae5] px-2.5 py-1 text-xs font-medium text-[#007a55]">
                                         {deployment.statusLabel}
                                       </span>
                                     </td>
                                   </tr>
-                                ))}
+                                  )
+                                })}
                               </tbody>
                             </table>
                           </div>
+                          {incidentClosed &&
+                          canEditClosingReadings &&
+                          !allClosingReadingsSaved &&
+                          deployments.some((deployment) =>
+                            isDeployingAgency(deployment, sessionAgency),
+                          ) ? (
+                            <div className="flex justify-end">
+                              <Button
+                                type="button"
+                                className="bg-[var(--fms-button)] text-white hover:bg-[var(--fms-button-hover)]"
+                                disabled={closingMutation.isPending}
+                                onClick={saveClosingReadings}
+                              >
+                                {closingMutation.isPending
+                                  ? 'Saving…'
+                                  : 'Save closing readings'}
+                              </Button>
+                            </div>
+                          ) : null}
                         </div>
                       ) : null}
                     </li>
@@ -398,9 +644,13 @@ function AssignmentDetailCard({
 function EmergencyBroadcastDetailContent({
   detail,
   showBroadcastSummary,
+  canEditClosingReadings,
+  sessionAgency,
 }: {
   detail: EmergencyIncidentDetail
   showBroadcastSummary: boolean
+  canEditClosingReadings: boolean
+  sessionAgency: { id: string; name: string }
 }) {
   const assignments =
     detail.assignments.length > 0
@@ -516,6 +766,9 @@ function EmergencyBroadcastDetailContent({
           statusLabel={detail.statusLabel}
           fallbackDescription={detail.description}
           endDate={displayedEndDate(assignment)}
+          incidentId={detail.id}
+          canEditClosingReadings={canEditClosingReadings}
+          sessionAgency={sessionAgency}
         />
       ))}
     </div>
@@ -527,6 +780,7 @@ function EmergencyBroadcastDetail() {
   const { incidentId = '' } = useParams<{ incidentId: string }>()
   const location = useLocation()
   const user = useUserStore((state) => state.user)
+  const { apiRoleName, role } = useAccessControl()
   const sessionAgency = useMemo(
     () =>
       resolveSessionAgency(
@@ -561,6 +815,10 @@ function EmergencyBroadcastDetail() {
     })
   const showDeployButton =
     showDeployAction && detail != null && !deployFullyCovered
+  const activeRole = `${apiRoleName ?? ''} ${role ?? ''}`.toLowerCase()
+  const canEditClosingReadings =
+    detail?.status === 'closed' &&
+    (activeRole.includes('mto') || activeRole.includes('fms-mto'))
 
   return (
     <section className="space-y-5">
@@ -610,6 +868,8 @@ function EmergencyBroadcastDetail() {
         <EmergencyBroadcastDetailContent
           detail={detail}
           showBroadcastSummary={showBroadcastSummary}
+          canEditClosingReadings={canEditClosingReadings}
+          sessionAgency={sessionAgency}
         />
       )}
     </section>

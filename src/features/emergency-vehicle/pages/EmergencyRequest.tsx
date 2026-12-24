@@ -34,6 +34,7 @@ import {
     rowActionsContainerClassName,
 } from '@/shared/components/TableRowActionButtons'
 import { TablePagination } from '@/shared/components/TablePagination'
+import { useListQueryState, withListReturnTo } from '@/shared/hooks/useListQueryState'
 import { useRouteCrudPermissions } from '@/shared/hooks/useRouteCrudPermissions'
 import { showErrorToast, showSuccessToast } from '@/shared/lib/toast'
 
@@ -48,9 +49,8 @@ function EmergencyRequest() {
     const navigate = useNavigate()
     const queryClient = useQueryClient()
     const crud = useRouteCrudPermissions('/emergency/request')
-    const [search, setSearch] = useState('')
-    const [page, setPage] = useState(1)
-    const [pageSize, setPageSize] = useState(10)
+    const { search, setSearch, page, setPage, pageSize, setPageSize, returnTo } =
+        useListQueryState()
     const [declineTarget, setDeclineTarget] = useState<DeclineTarget | null>(null)
     const [responseNotes, setResponseNotes] = useState('')
 
@@ -65,10 +65,6 @@ function EmergencyRequest() {
     const totalCount = listQuery.data?.totalCount ?? 0
     const totalPages =
         listQuery.data?.totalPages ?? Math.max(1, Math.ceil(totalCount / Math.max(1, pageSize)))
-
-    useEffect(() => {
-        setPage(1)
-    }, [search, pageSize])
 
     useEffect(() => {
         if (page > totalPages) setPage(totalPages)
@@ -90,7 +86,7 @@ function EmergencyRequest() {
 
     const openDetail = (incidentId: string) => {
         navigate(`/emergency/broadcast/${encodeURIComponent(incidentId)}`, {
-            state: { backPath: '/emergency/request' },
+            state: withListReturnTo(returnTo, { backPath: '/emergency/request' }),
         })
     }
 
@@ -288,7 +284,6 @@ function EmergencyRequest() {
                             onPageChange={setPage}
                             onPageSizeChange={(next) => {
                                 setPageSize(next)
-                                setPage(1)
                             }}
                         />
                     ) : null}

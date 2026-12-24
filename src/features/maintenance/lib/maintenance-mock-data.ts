@@ -93,6 +93,9 @@ export type WorkOrderDetail = WorkOrderListItem & {
   problemDescription: string
   proof?: MaintenanceProofFile
   problemReports: WorkOrderProblemReport[]
+  workshopName: string
+  workshopEmail: string
+  workshopContactNumber: string
   lineItems: MaintenanceLineItem[]
   /** `estimated_cost` from the work order. `null` when the API has not set one. */
   estimatedCost: number | null

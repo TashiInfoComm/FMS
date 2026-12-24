@@ -13,6 +13,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import {
   Select,
@@ -21,6 +22,10 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import {
+  EMERGENCY_DEPLOY_FUEL_LEVEL_OPTIONS,
+  isEmergencyDeployFuelLevel,
+} from '@/features/emergency-vehicle/lib/emergency-broadcast-ui'
 import {
   declineEmergencyVehicleType,
   fetchEmergencyAvailableVehicles,
@@ -43,6 +48,18 @@ function SummaryItem({ label, value }: { label: string; value: string }) {
   )
 }
 
+type VehicleDeployReadings = {
+  openingOdometer: string
+  openingFuelLevel: string
+}
+
+function emptyDeployReadings(currentOdometer = ''): VehicleDeployReadings {
+  return {
+    openingOdometer: currentOdometer.replace(/[^\d.]/g, ''),
+    openingFuelLevel: '',
+  }
+}
+
 function VehicleDeployment() {
   const { incidentId = '' } = useParams<{ incidentId: string }>()
   const resolvedId = decodeURIComponent(incidentId).trim()
@@ -51,6 +68,9 @@ function VehicleDeployment() {
 
   const [selectedVehicleTypeId, setSelectedVehicleTypeId] = useState('')
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
+  const [vehicleReadings, setVehicleReadings] = useState<Record<string, VehicleDeployReadings>>(
+    {},
+  )
   const [notes, setNotes] = useState('')
   const [declineDialogOpen, setDeclineDialogOpen] = useState(false)
   const [declineNotes, setDeclineNotes] = useState('')
@@ -83,6 +103,7 @@ function VehicleDeployment() {
 
   useEffect(() => {
     setSelectedIds(new Set())
+    setVehicleReadings({})
   }, [selectedVehicleTypeId])
 
   const vehiclesQuery = useQuery({
@@ -101,12 +122,21 @@ function VehicleDeployment() {
   const selectedCount = selectedIds.size
   const allSelected = vehicles.length > 0 && selectedCount === vehicles.length
 
+  const selectedVehicles = vehicles.filter((vehicle) => selectedIds.has(vehicle.id))
+
   const deployMutation = useMutation({
     mutationFn: () =>
       deployEmergencyIncident(resolvedId, {
-        vehicle_ids: [...selectedIds],
         vehicle_type_id: selectedVehicleTypeId,
         notes: notes.trim(),
+        vehicles: [...selectedIds].map((vehicleId) => {
+          const readings = vehicleReadings[vehicleId]
+          return {
+            vehicle_id: vehicleId,
+            opening_odometer_km: Number(readings?.openingOdometer),
+            opening_fuel_level: readings?.openingFuelLevel ?? '',
+          }
+        }),
       }),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ['emergency', 'incidents'] })
@@ -134,20 +164,54 @@ function VehicleDeployment() {
   })
 
   const toggleVehicle = (vehicleId: string) => {
+    const vehicle = vehicles.find((row) => row.id === vehicleId)
+    const alreadySelected = selectedIds.has(vehicleId)
     setSelectedIds((prev) => {
       const next = new Set(prev)
-      if (next.has(vehicleId)) next.delete(vehicleId)
+      if (alreadySelected) next.delete(vehicleId)
       else next.add(vehicleId)
       return next
+    })
+    setVehicleReadings((prev) => {
+      if (alreadySelected) {
+        const next = { ...prev }
+        delete next[vehicleId]
+        return next
+      }
+      return {
+        ...prev,
+        [vehicleId]: prev[vehicleId] ?? emptyDeployReadings(vehicle?.currentOdometer ?? ''),
+      }
     })
   }
 
   const toggleSelectAll = () => {
     if (allSelected) {
       setSelectedIds(new Set())
+      setVehicleReadings({})
       return
     }
     setSelectedIds(new Set(vehicles.map((vehicle) => vehicle.id)))
+    setVehicleReadings((prev) => {
+      const next = { ...prev }
+      for (const vehicle of vehicles) {
+        next[vehicle.id] = prev[vehicle.id] ?? emptyDeployReadings(vehicle.currentOdometer)
+      }
+      return next
+    })
+  }
+
+  const updateVehicleReadings = (
+    vehicleId: string,
+    patch: Partial<VehicleDeployReadings>,
+  ) => {
+    setVehicleReadings((prev) => ({
+      ...prev,
+      [vehicleId]: {
+        ...(prev[vehicleId] ?? emptyDeployReadings()),
+        ...patch,
+      },
+    }))
   }
 
   const confirmDeploy = () => {
@@ -158,6 +222,22 @@ function VehicleDeployment() {
     if (!selectedVehicleTypeId.trim()) {
       showErrorToast('Select a vehicle type.')
       return
+    }
+    for (const vehicle of selectedVehicles) {
+      const readings = vehicleReadings[vehicle.id]
+      const odometer = Number(readings?.openingOdometer)
+      if (
+        !readings?.openingOdometer.trim() ||
+        !Number.isFinite(odometer) ||
+        odometer < 0
+      ) {
+        showErrorToast(`Enter opening odometer for ${vehicle.registrationNumber}.`)
+        return
+      }
+      if (!isEmergencyDeployFuelLevel(readings.openingFuelLevel.trim().toUpperCase())) {
+        showErrorToast(`Select opening fuel level for ${vehicle.registrationNumber}.`)
+        return
+      }
     }
     deployMutation.mutate()
   }
@@ -338,22 +418,23 @@ function VehicleDeployment() {
                             Make / Model
                           </th>
                           <th className="px-4 py-3 text-left text-xs font-semibold tracking-wide uppercase">
-                            Category
-                          </th>
-                          <th className="px-4 py-3 text-left text-xs font-semibold tracking-wide uppercase">
-                            Vehicle Type
-                          </th>
-                          <th className="px-4 py-3 text-left text-xs font-semibold tracking-wide uppercase">
-                            Status
-                          </th>
-                          <th className="px-4 py-3 text-left text-xs font-semibold tracking-wide uppercase">
                             Movement Status
+                          </th>
+                          <th className="px-4 py-3 text-left text-xs font-semibold tracking-wide uppercase">
+                            Opening odometer
+                          </th>
+                          <th className="px-4 py-3 text-left text-xs font-semibold tracking-wide uppercase">
+                            Opening fuel level
                           </th>
                         </tr>
                       </thead>
                       <tbody>
                         {vehicles.map((vehicle) => {
                           const checked = selectedIds.has(vehicle.id)
+                          const readings =
+                            vehicleReadings[vehicle.id] ??
+                            emptyDeployReadings(vehicle.currentOdometer)
+                          const readingsDisabled = isMutating || !checked
                           return (
                             <tr
                               key={vehicle.id}
@@ -377,19 +458,55 @@ function VehicleDeployment() {
                               <td className="px-4 py-3 text-[var(--fms-text-header)]">
                                 {vehicle.makeModel}
                               </td>
-                              <td className="px-4 py-3">
-                                <span className="inline-flex rounded-full bg-[#f0f0f2] px-2.5 py-1 text-xs font-medium text-[var(--fms-text-header)]">
-                                  {vehicle.category}
-                                </span>
-                              </td>
-                              <td className="px-4 py-3 text-[var(--fms-text-header)]">
-                                {vehicle.vehicleTypeName}
-                              </td>
-                              <td className="px-4 py-3 text-[var(--fms-text-header)]">
-                                {vehicle.status}
-                              </td>
                               <td className="px-4 py-3 text-[var(--fms-text-header)]">
                                 {vehicle.movementStatus}
+                              </td>
+                              <td className="px-4 py-3">
+                                <Input
+                                  id={`opening-odometer-${vehicle.id}`}
+                                  type="number"
+                                  min={0}
+                                  value={checked ? readings.openingOdometer : ''}
+                                  onChange={(event) =>
+                                    updateVehicleReadings(vehicle.id, {
+                                      openingOdometer: event.target.value,
+                                    })
+                                  }
+                                  placeholder="e.g. 45230"
+                                  disabled={readingsDisabled}
+                                  aria-label={`Opening odometer for ${vehicle.registrationNumber}`}
+                                  className="h-9 min-w-36 bg-white"
+                                />
+                              </td>
+                              <td className="px-4 py-3">
+                                <Select
+                                  value={
+                                    checked && readings.openingFuelLevel
+                                      ? readings.openingFuelLevel
+                                      : undefined
+                                  }
+                                  onValueChange={(value) =>
+                                    updateVehicleReadings(vehicle.id, {
+                                      openingFuelLevel: value,
+                                    })
+                                  }
+                                  disabled={readingsDisabled}
+                                >
+                                  <SelectTrigger
+                                    id={`opening-fuel-level-${vehicle.id}`}
+                                    className="h-9 min-w-40 bg-white"
+                                    aria-label={`Opening fuel level for ${vehicle.registrationNumber}`}
+                                  >
+                                    <SelectValue placeholder="Select fuel level" />
+                                  </SelectTrigger>
+                                  <SelectContent>
+                                    {EMERGENCY_DEPLOY_FUEL_LEVEL_OPTIONS.map((option) => (
+                                      <SelectItem key={option.value} value={option.value}>
+                                        {option.label}
+                                      </SelectItem>
+                                    ))}
+                                  </SelectContent>
+                                </Select>
                               </td>
                             </tr>
                           )

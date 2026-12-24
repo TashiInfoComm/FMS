@@ -26,6 +26,7 @@ import {
 } from "@/shared/components/TableRowActionButtons";
 import { TablePagination } from "@/shared/components/TablePagination";
 import { applyPagination } from "@/shared/utils/pagination";
+import { useListQueryState } from "@/shared/hooks/useListQueryState";
 import { useRouteCrudPermissions } from "@/shared/hooks/useRouteCrudPermissions";
 import { showErrorToast, showSuccessToast } from "@/shared/lib/toast";
 
@@ -146,11 +147,20 @@ function buildPayload(values: FormValues, active: boolean) {
 
 /** Tabbed vehicle metadata (status vs movement) with separate API paths per `TAB_CONFIG` entry. */
 export function VehicleStatusPage() {
-  const [activeTab, setActiveTab] =
-    useState<VehicleStatusTab>("Vehicle Status");
-  const [search, setSearch] = useState("");
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const {
+    search,
+    setSearch,
+    page,
+    setPage,
+    pageSize,
+    setPageSize,
+    getFilter,
+    setFilters,
+  } = useListQueryState();
+  const tabParam = getFilter("tab");
+  const activeTab: VehicleStatusTab = tabs.includes(tabParam as VehicleStatusTab)
+    ? (tabParam as VehicleStatusTab)
+    : "Vehicle Status";
   const [dialogOpen, setDialogOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [editingCode, setEditingCode] = useState<string | null>(null);
@@ -262,9 +272,10 @@ export function VehicleStatusPage() {
   const isSubmitting = createMutation.isPending || updateMutation.isPending;
 
   const switchTab = (tab: VehicleStatusTab) => {
-    setActiveTab(tab);
-    setSearch("");
-    setPage(1);
+    setFilters({
+      tab: { value: tab, defaultValue: "Vehicle Status" },
+      search: { value: "" },
+    });
     setDialogOpen(false);
     setDeleteOpen(false);
     setEditingCode(null);
@@ -506,7 +517,6 @@ export function VehicleStatusPage() {
                 value={search}
                 onChange={(event) => {
                   setSearch(event.target.value);
-                  setPage(1);
                 }}
                 placeholder={`Search ${config.entityLabel.toLowerCase()}...`}
                 className="pl-9"
@@ -632,7 +642,6 @@ export function VehicleStatusPage() {
             }
             onPageSizeChange={(nextPageSize) => {
               setPageSize(nextPageSize);
-              setPage(1);
             }}
           />
         </CardContent>

@@ -20,6 +20,7 @@ import {
   MobileListField,
 } from '@/shared/components/MobileListCard'
 import { TablePagination } from '@/shared/components/TablePagination'
+import { useListQueryState } from '@/shared/hooks/useListQueryState'
 import { useRouteCrudPermissions } from '@/shared/hooks/useRouteCrudPermissions'
 import { showErrorToast, showSuccessToast } from '@/shared/lib/toast'
 
@@ -86,9 +87,7 @@ function isUpdateQuotaStatus(status: QuotaRequestStatus): boolean {
 export default function UpdateQuota() {
   const queryClient = useQueryClient()
   const crud = useRouteCrudPermissions('/fuel/update-quota')
-  const [search, setSearch] = useState('')
-  const [page, setPage] = useState(1)
-  const [pageSize, setPageSize] = useState(10)
+  const { search, setSearch, page, setPage, pageSize, setPageSize } = useListQueryState()
   const [pendingRequestId, setPendingRequestId] = useState<string | null>(null)
 
   const listQuery = useQuery({
@@ -128,10 +127,6 @@ export default function UpdateQuota() {
     listQuery.data?.totalPages ??
     Math.max(1, Math.ceil(totalCount / Math.max(1, effectivePageSize)))
   const serialBase = listQuery.data?.serialBase ?? (page - 1) * pageSize
-
-  useEffect(() => {
-    setPage(1)
-  }, [search, pageSize])
 
   useEffect(() => {
     if (page > totalPages) setPage(totalPages)
@@ -194,7 +189,6 @@ export default function UpdateQuota() {
             search={search}
             onSearchChange={(next) => {
               setSearch(next)
-              setPage(1)
             }}
             searchPlaceholder="Search request ID, driver, vehicle…"
             searchAriaLabel="Search quota updates"
@@ -355,7 +349,6 @@ export default function UpdateQuota() {
             }
             onPageSizeChange={(nextPageSize) => {
               setPageSize(nextPageSize)
-              setPage(1)
             }}
           />
         </CardContent>

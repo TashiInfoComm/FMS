@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { CloudUpload, Info, Plus, Trash2 } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Info, Plus, Trash2 } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
@@ -9,13 +9,15 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import {
   fetchMaintenanceTypes,
-  fetchProblemCategoriesByMaintenanceTypeId,
-  type MaintenanceMasterOption,
+  fetchVehiclePartsByMaintenanceTypeId,
+  fetchWorkshops,
 } from '@/features/maintenance/lib/maintenance-masters-api'
 import {
   fetchDriverAssignedVehicles,
   fetchSecretariatWorkOrderVehicles,
   submitWorkOrder,
+  type SubmitWorkOrderServicePart,
+  type SubmitWorkOrderWorkshop,
 } from '@/features/maintenance/lib/work-orders-api'
 import type { ApiRecord } from '@/features/user/lib/roles-api'
 import { mapUserDetailFields } from '@/features/user/lib/users-api'
@@ -23,16 +25,20 @@ import { useUserStore } from '@/services/user-store'
 import { SearchableAutocomplete } from '@/shared/components/SearchableAutocomplete'
 import { PageHeader } from '@/shared/components/PageHeader'
 import { useAccessControl } from '@/shared/hooks/useAccessControl'
+import { resolveListReturnTo } from '@/shared/hooks/useListQueryState'
 import { useRouteCrudPermissions } from '@/shared/hooks/useRouteCrudPermissions'
 import { canShowDesignatedWorkOrderCreate } from '@/shared/lib/designated-mto-access'
 import { showErrorToast, showSuccessToast } from '@/shared/lib/toast'
-import { cn } from '@/lib/utils'
 
-type MaintenanceItemDraft = {
+const OTHER_WORKSHOP_VALUE = '__other__'
+const OTHER_SERVICE_PART_VALUE = '__other__'
+const OTHER_SERVICE_PART_NOTES = 'Not in master list — typed by the driver'
+
+type ServicePartDraft = {
   key: string
-  problemCategory: string
-  problemDescription: string
-  proofFile: File | null
+  servicePartId: string
+  otherName: string
+  unitPrice: string
 }
 
 function RequiredMark() {
@@ -46,139 +52,31 @@ function designatedWorkOrderMessage(designationTypeName: string | undefined): st
   return `Creating a work order for ${article} ${typeName} vehicle.`
 }
 
-function emptyItem(): MaintenanceItemDraft {
+function emptyServicePart(): ServicePartDraft {
   return {
-    key: `item-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-    problemCategory: '',
-    problemDescription: '',
-    proofFile: null,
+    key: `part-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    servicePartId: '',
+    otherName: '',
+    unitPrice: '',
   }
 }
 
-function MaintenanceItemCard({
-  item,
-  index,
-  canRemove,
-  problemCategoryOptions,
-  problemCategoriesLoading,
-  maintenanceTypeSelected,
-  onChange,
-  onRemove,
-}: {
-  item: MaintenanceItemDraft
-  index: number
-  canRemove: boolean
-  problemCategoryOptions: MaintenanceMasterOption[]
-  problemCategoriesLoading: boolean
-  maintenanceTypeSelected: boolean
-  onChange: (next: MaintenanceItemDraft) => void
-  onRemove: () => void
-}) {
-  const fileInputRef = useRef<HTMLInputElement>(null)
+function isValidEmail(value: string): boolean {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)
+}
 
-  return (
-    <Card className="border border-[var(--fms-strokes)] bg-[#fafafa] shadow-none">
-      <CardContent className="space-y-2">
-        <div className="flex items-center justify-between">
-          <p className="text-sm font-semibold text-[var(--fms-text-header)]">
-            Maintenance item {index + 1}
-          </p>
-          {canRemove ? (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="text-[var(--fms-delete)]"
-              onClick={onRemove}
-            >
-              <Trash2 className="mr-1 h-4 w-4" />
-              Remove
-            </Button>
-          ) : null}
-        </div>
-
-        <div className="space-y-2">
-          <Label>
-            Problem Category <RequiredMark />
-          </Label>
-          <select
-            value={item.problemCategory}
-            onChange={(event) =>
-              onChange({ ...item, problemCategory: event.target.value })
-            }
-            disabled={
-              !maintenanceTypeSelected ||
-              problemCategoriesLoading ||
-              problemCategoryOptions.length === 0
-            }
-            className="flex h-8 w-full rounded-lg border border-[var(--fms-strokes)] bg-white px-3 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-60"
-          >
-            <option value="">
-              {!maintenanceTypeSelected
-                ? 'Select maintenance type first'
-                : problemCategoriesLoading
-                  ? 'Loading categories…'
-                  : problemCategoryOptions.length === 0
-                    ? 'No categories available'
-                    : 'Select category'}
-            </option>
-            {problemCategoryOptions.map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <div className="grid gap-4 md:grid-cols-2">
-          <div className="space-y-2">
-            <Label>Problem Description</Label>
-            <textarea
-              value={item.problemDescription}
-              onChange={(event) =>
-                onChange({ ...item, problemDescription: event.target.value })
-              }
-              placeholder="Write description"
-              className="h-20 w-full resize-none rounded-lg border border-[var(--fms-strokes)] bg-white px-3 py-2 text-sm align-top outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
-            />
-          </div>
-
-          <div className="space-y-2">
-            <Label>Upload Proof</Label>
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept=".pdf,.doc,.docx,.jpg,.jpeg,.png"
-              className="sr-only"
-              onChange={(event) => {
-                const file = event.target.files?.[0] ?? null
-                onChange({ ...item, proofFile: file })
-              }}
-            />
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              className={cn(
-                'flex h-20 w-full items-center justify-center gap-2 rounded-lg border border-dashed border-[var(--fms-strokes)] bg-white px-3 text-center text-sm transition-colors hover:bg-[#f3f4f6]',
-                item.proofFile && 'border-[var(--fms-primary)] bg-[#f8fbff]',
-              )}
-            >
-              <CloudUpload className="h-4 w-4 shrink-0 text-[var(--fms-text-subheading)]" />
-              <span className="truncate font-medium text-[var(--fms-text-header)]">
-                {item.proofFile
-                  ? item.proofFile.name
-                  : 'Click to upload'}
-              </span>
-            </button>
-          </div>
-        </div>
-      </CardContent>
-    </Card>
-  )
+function parseUnitPrice(value: string): number | null {
+  const trimmed = value.trim()
+  if (!trimmed) return null
+  const parsed = Number(trimmed)
+  if (!Number.isFinite(parsed) || parsed < 0) return null
+  return parsed
 }
 
 export default function CreateWorkOrder() {
   const navigate = useNavigate()
+  const location = useLocation()
+  const listReturnTo = resolveListReturnTo(location.state, '/maintenance/work-orders')
   const queryClient = useQueryClient()
   const crud = useRouteCrudPermissions('/maintenance/work-orders')
   const { apiRoleName, role } = useAccessControl()
@@ -189,7 +87,10 @@ export default function CreateWorkOrder() {
   const canCreateWorkOrder = crud.canCreate || useDesignatedVehicles
   const [maintenanceTypeId, setMaintenanceTypeId] = useState('')
   const [vehicleId, setVehicleId] = useState('')
-  const [items, setItems] = useState<MaintenanceItemDraft[]>([emptyItem()])
+  const [serviceParts, setServiceParts] = useState<ServicePartDraft[]>([emptyServicePart()])
+  const [workshopId, setWorkshopId] = useState('')
+  const [workshopName, setWorkshopName] = useState('')
+  const [workshopOwnerEmail, setWorkshopOwnerEmail] = useState('')
 
   const profileRecord = useMemo((): ApiRecord | null => {
     if (user && typeof user === 'object' && !Array.isArray(user)) {
@@ -214,7 +115,7 @@ export default function CreateWorkOrder() {
 
   const vehiclesQuery = useQuery({
     queryKey: useDesignatedVehicles
-      ? ['maintenance', 'secretariat-vehicles']
+      ? ['maintenance', 'secretariat-vehicles', 'FUEL,HYBRID']
       : ['maintenance', 'driver-vehicles', driverId],
     queryFn: () =>
       useDesignatedVehicles
@@ -232,19 +133,27 @@ export default function CreateWorkOrder() {
     staleTime: 60_000,
   })
 
-  const maintenanceTypes = maintenanceTypesQuery.data ?? []
-
-  const problemCategoriesQuery = useQuery({
-    queryKey: ['maintenance', 'problem-categories', maintenanceTypeId],
-    queryFn: () =>
-      fetchProblemCategoriesByMaintenanceTypeId(maintenanceTypeId, maintenanceTypes),
-    enabled: Boolean(maintenanceTypeId) && maintenanceTypes.length > 0,
+  const vehiclePartsQuery = useQuery({
+    queryKey: ['maintenance', 'vehicle-parts', maintenanceTypeId],
+    queryFn: () => fetchVehiclePartsByMaintenanceTypeId(maintenanceTypeId),
+    enabled: Boolean(maintenanceTypeId),
     staleTime: 60_000,
   })
 
+  const workshopsQuery = useQuery({
+    queryKey: ['maintenance', 'workshops'],
+    queryFn: fetchWorkshops,
+    enabled: useDesignatedVehicles && (!crud.isResolved || canCreateWorkOrder),
+    staleTime: 60_000,
+  })
+
+  const maintenanceTypes = maintenanceTypesQuery.data ?? []
+  const vehiclePartOptions = vehiclePartsQuery.data ?? []
+  const workshopOptions = workshopsQuery.data ?? []
   const vehicleOptions = vehiclesQuery.data ?? []
-  const problemCategoryOptions = problemCategoriesQuery.data ?? []
   const selectedVehicle = vehicleOptions.find((option) => option.value === vehicleId)
+  const selectedWorkshop = workshopOptions.find((option) => option.value === workshopId)
+  const usingOtherWorkshop = workshopId === OTHER_WORKSHOP_VALUE
   const designatedNote = useDesignatedVehicles
     ? {
         message: designatedWorkOrderMessage(selectedVehicle?.designationTypeName),
@@ -261,21 +170,19 @@ export default function CreateWorkOrder() {
   }, [vehicleId, vehicleOptions, vehiclesQuery.isLoading])
 
   useEffect(() => {
-    setItems((prev) =>
-      prev.map((row) => ({ ...row, problemCategory: '' })),
-    )
+    setServiceParts([emptyServicePart()])
   }, [maintenanceTypeId])
 
-  const updateItem = (key: string, next: MaintenanceItemDraft) => {
-    setItems((prev) => prev.map((row) => (row.key === key ? next : row)))
+  const updateServicePart = (key: string, next: ServicePartDraft) => {
+    setServiceParts((prev) => prev.map((row) => (row.key === key ? next : row)))
   }
 
-  const addItem = () => {
-    setItems((prev) => [...prev, emptyItem()])
+  const addServicePart = () => {
+    setServiceParts((prev) => [...prev, emptyServicePart()])
   }
 
-  const removeItem = (key: string) => {
-    setItems((prev) =>
+  const removeServicePart = (key: string) => {
+    setServiceParts((prev) =>
       prev.length <= 1 ? prev : prev.filter((row) => row.key !== key),
     )
   }
@@ -292,9 +199,16 @@ export default function CreateWorkOrder() {
     },
   })
 
-  const resolveCategoryName = (categoryId: string): string => {
-    const match = problemCategoryOptions.find((option) => option.value === categoryId)
-    return match?.label ?? categoryId
+  const resolveWorkshopPayload = (): SubmitWorkOrderWorkshop | null => {
+    if (!useDesignatedVehicles) return null
+    if (usingOtherWorkshop) {
+      const name = workshopName.trim()
+      const email = workshopOwnerEmail.trim()
+      if (!name || !email) return null
+      return { workshop_name: name, workshop_owner_email: email }
+    }
+    if (!workshopId) return null
+    return { workshop_id: workshopId }
   }
 
   const handleSubmit = () => {
@@ -315,26 +229,72 @@ export default function CreateWorkOrder() {
       showErrorToast('Please select a maintenance type.')
       return
     }
-    const invalid = items.some((row) => !row.problemCategory)
-    if (invalid) {
-      showErrorToast('Please complete required fields before submitting.')
+    if (serviceParts.some((row) => !row.servicePartId)) {
+      showErrorToast('Please select a service or part for each row.')
+      return
+    }
+    if (serviceParts.some((row) => row.servicePartId === OTHER_SERVICE_PART_VALUE && !row.otherName.trim())) {
+      showErrorToast('Please enter the service or part name.')
       return
     }
 
-    const problems = items.map((row) => ({
-      description: row.problemDescription.trim(),
-      category_name: resolveCategoryName(row.problemCategory),
-    }))
+    const masterIds = serviceParts
+      .map((row) => row.servicePartId)
+      .filter((id) => id !== OTHER_SERVICE_PART_VALUE)
+    if (new Set(masterIds).size !== masterIds.length) {
+      showErrorToast('Each service or part can be added only once.')
+      return
+    }
 
-    const proofFiles = items.flatMap((row, problemIndex) =>
-      row.proofFile ? [{ file: row.proofFile, problemIndex }] : [],
-    )
+    if (useDesignatedVehicles && serviceParts.some((row) => parseUnitPrice(row.unitPrice) == null)) {
+      showErrorToast('Please enter a price for each service or part.')
+      return
+    }
+
+    const servicesAndParts: SubmitWorkOrderServicePart[] = serviceParts.map((row) => {
+      const isOther = row.servicePartId === OTHER_SERVICE_PART_VALUE
+      const match = vehiclePartOptions.find((option) => option.value === row.servicePartId)
+      const item: SubmitWorkOrderServicePart = {
+        name: isOther ? row.otherName.trim() : (match?.label ?? row.servicePartId),
+        quantity: 1,
+      }
+      if (isOther) item.notes = OTHER_SERVICE_PART_NOTES
+      if (useDesignatedVehicles) {
+        item.unit_price = parseUnitPrice(row.unitPrice) ?? 0
+      }
+      return item
+    })
+    if (servicesAndParts.length === 0) {
+      showErrorToast('Please add at least one service or part.')
+      return
+    }
+
+    let workshop: SubmitWorkOrderWorkshop | undefined
+    if (useDesignatedVehicles) {
+      const resolved = resolveWorkshopPayload()
+      if (!resolved) {
+        showErrorToast(
+          usingOtherWorkshop
+            ? 'Please enter the workshop name and owner email.'
+            : 'Please select a workshop.',
+        )
+        return
+      }
+      if (
+        'workshop_owner_email' in resolved &&
+        !isValidEmail(resolved.workshop_owner_email)
+      ) {
+        showErrorToast('Please enter a valid workshop owner email.')
+        return
+      }
+      workshop = resolved
+    }
 
     submitMutation.mutate({
       vehicleId,
       maintenanceTypeId,
-      problems,
-      proofFiles,
+      servicesAndParts,
+      workshop,
     })
   }
 
@@ -350,6 +310,7 @@ export default function CreateWorkOrder() {
   }
 
   const vehicleFieldUnavailable = !useDesignatedVehicles && !driverId
+  const partsDisabled = !maintenanceTypeId || vehiclePartsQuery.isLoading
 
   return (
     <section className="space-y-5">
@@ -459,25 +420,230 @@ export default function CreateWorkOrder() {
           </div>
 
           <div className="space-y-2">
-            {items.map((item, index) => (
-              <MaintenanceItemCard
-                key={item.key}
-                item={item}
-                index={index}
-                canRemove={items.length > 1}
-                problemCategoryOptions={problemCategoryOptions}
-                problemCategoriesLoading={problemCategoriesQuery.isLoading}
-                maintenanceTypeSelected={Boolean(maintenanceTypeId)}
-                onChange={(next) => updateItem(item.key, next)}
-                onRemove={() => removeItem(item.key)}
-              />
-            ))}
+            <Label>
+              Service and parts <RequiredMark />
+            </Label>
+            {serviceParts.map((item, index) => {
+              const usingOther = item.servicePartId === OTHER_SERVICE_PART_VALUE
+              return (
+                <Card
+                  key={item.key}
+                  className="border border-[var(--fms-strokes)] bg-[#fafafa] shadow-none"
+                >
+                  <CardContent className="space-y-2">
+                    <div className="flex items-center justify-between">
+                      <p className="text-sm font-semibold text-[var(--fms-text-header)]">
+                        Service / part {index + 1}
+                      </p>
+                      {serviceParts.length > 1 ? (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          className="text-[var(--fms-delete)]"
+                          onClick={() => removeServicePart(item.key)}
+                        >
+                          <Trash2 className="mr-1 h-4 w-4" />
+                          Remove
+                        </Button>
+                      ) : null}
+                    </div>
+                    <div
+                      className={
+                        useDesignatedVehicles
+                          ? 'grid gap-4 md:grid-cols-[minmax(0,1fr)_10rem]'
+                          : 'grid gap-4'
+                      }
+                    >
+                      <div className="space-y-2">
+                        <Label>Service / Part</Label>
+                        <select
+                          value={item.servicePartId}
+                          onChange={(event) => {
+                            const nextId = event.target.value
+                            const match = vehiclePartOptions.find(
+                              (option) => option.value === nextId,
+                            )
+                            updateServicePart(item.key, {
+                              ...item,
+                              servicePartId: nextId,
+                              otherName:
+                                nextId === OTHER_SERVICE_PART_VALUE ? item.otherName : '',
+                              unitPrice:
+                                useDesignatedVehicles && match && match.unitPrice > 0
+                                  ? String(match.unitPrice)
+                                  : nextId === OTHER_SERVICE_PART_VALUE
+                                    ? item.unitPrice
+                                    : '',
+                            })
+                          }}
+                          disabled={partsDisabled}
+                          className="flex h-8 w-full rounded-lg border border-[var(--fms-strokes)] bg-white px-3 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-60"
+                        >
+                          <option value="">
+                            {!maintenanceTypeId
+                              ? 'Select maintenance type first'
+                              : vehiclePartsQuery.isLoading
+                                ? 'Loading service and parts…'
+                                : vehiclePartsQuery.isError
+                                  ? 'Could not load service and parts'
+                                  : 'Select service / part'}
+                          </option>
+                          {vehiclePartOptions.map((option) => (
+                            <option key={option.value} value={option.value}>
+                              {option.code ? `${option.label} (${option.code})` : option.label}
+                            </option>
+                          ))}
+                          <option value={OTHER_SERVICE_PART_VALUE}>Others</option>
+                        </select>
+                      </div>
+                      {useDesignatedVehicles ? (
+                        <div className="space-y-2">
+                          <Label>
+                            Price <RequiredMark />
+                          </Label>
+                          <Input
+                            type="number"
+                            min={0}
+                            step="0.01"
+                            value={item.unitPrice}
+                            onChange={(event) =>
+                              updateServicePart(item.key, {
+                                ...item,
+                                unitPrice: event.target.value,
+                              })
+                            }
+                            placeholder="Enter price"
+                            className="bg-white"
+                          />
+                        </div>
+                      ) : null}
+                    </div>
+                    {usingOther ? (
+                      <div className="space-y-2">
+                        <Label>
+                          Service / part name <RequiredMark />
+                        </Label>
+                        <Input
+                          value={item.otherName}
+                          onChange={(event) =>
+                            updateServicePart(item.key, {
+                              ...item,
+                              otherName: event.target.value,
+                            })
+                          }
+                          placeholder="Enter service or part name"
+                        />
+                      </div>
+                    ) : null}
+                  </CardContent>
+                </Card>
+              )
+            })}
           </div>
 
-          <Button type="button" size="sm" onClick={addItem}>
+          <Button type="button" size="sm" onClick={addServicePart} disabled={!maintenanceTypeId}>
             <Plus className="mr-1 h-4 w-4" />
             Add New
           </Button>
+
+          {useDesignatedVehicles ? (
+            <div className="space-y-3 rounded-xl border border-[var(--fms-strokes)] bg-[#fafafa] p-4">
+              <h3 className="text-sm font-semibold text-[var(--fms-text-header)]">
+                Workshop details
+              </h3>
+              <div className="space-y-2">
+                <Label>
+                  Workshop <RequiredMark />
+                </Label>
+                <SearchableAutocomplete
+                  value={workshopId}
+                  onChange={(value) => {
+                    setWorkshopId(value)
+                    if (value !== OTHER_WORKSHOP_VALUE) {
+                      setWorkshopName('')
+                      setWorkshopOwnerEmail('')
+                    }
+                  }}
+                  options={[
+                    ...workshopOptions.map((option) => ({
+                      value: option.value,
+                      label: option.label,
+                      description: [option.email, option.contactNumber]
+                        .filter(Boolean)
+                        .join(' · '),
+                      searchText: [option.label, option.email, option.contactNumber]
+                        .filter(Boolean)
+                        .join(' '),
+                    })),
+                    {
+                      value: OTHER_WORKSHOP_VALUE,
+                      label: 'Other workshop',
+                      searchText: 'other workshop',
+                    },
+                  ]}
+                  loading={workshopsQuery.isLoading}
+                  disabled={workshopsQuery.isLoading}
+                  placeholder={
+                    workshopsQuery.isLoading
+                      ? 'Loading workshops…'
+                      : workshopsQuery.isError
+                        ? 'Could not load workshops'
+                        : 'Select workshop'
+                  }
+                  searchPlaceholder="Search workshop…"
+                  emptyMessage="No workshops found."
+                />
+              </div>
+
+              {selectedWorkshop ? (
+                <div className="grid gap-4 md:grid-cols-2">
+                  <div className="space-y-2">
+                    <Label>Email</Label>
+                    <Input
+                      readOnly
+                      value={selectedWorkshop.email || '—'}
+                      className="bg-[#f8f8f9] text-[var(--fms-text-header)]"
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label>Contact number</Label>
+                    <Input
+                      readOnly
+                      value={selectedWorkshop.contactNumber || '—'}
+                      className="bg-[#f8f8f9] text-[var(--fms-text-header)]"
+                    />
+                  </div>
+                </div>
+              ) : null}
+
+              {usingOtherWorkshop ? (
+                <div className="grid gap-4 md:grid-cols-2">
+                  <div className="space-y-2">
+                    <Label>
+                      Workshop name <RequiredMark />
+                    </Label>
+                    <Input
+                      value={workshopName}
+                      onChange={(event) => setWorkshopName(event.target.value)}
+                      placeholder="Enter workshop name"
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label>
+                      Workshop owner email <RequiredMark />
+                    </Label>
+                    <Input
+                      type="email"
+                      value={workshopOwnerEmail}
+                      onChange={(event) => setWorkshopOwnerEmail(event.target.value)}
+                      placeholder="Enter workshop owner email"
+                    />
+                  </div>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
         </CardContent>
       </Card>
 
@@ -488,7 +654,7 @@ export default function CreateWorkOrder() {
           className="bg-[var(--fms-delete)] text-white hover:bg-[var(--fms-delete)]/90"
           asChild
         >
-          <Link to="/maintenance/work-orders">Close</Link>
+          <Link to={listReturnTo}>Close</Link>
         </Button>
         <Button
           type="button"

@@ -37,6 +37,7 @@ import {
   rowActionsContainerClassName,
 } from '@/shared/components/TableRowActionButtons'
 import { TablePagination } from '@/shared/components/TablePagination'
+import { useListQueryState, withListReturnTo } from '@/shared/hooks/useListQueryState'
 import { useRouteCrudPermissions } from '@/shared/hooks/useRouteCrudPermissions'
 import { showErrorToast, showSuccessToast } from '@/shared/lib/toast'
 
@@ -83,10 +84,19 @@ export function LoanRequisitionListView({
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const crud = useRouteCrudPermissions(permissionPath)
-  const [search, setSearch] = useState('')
-  const [statusFilter, setStatusFilter] = useState<LoanRequisitionStatus | ''>('')
-  const [page, setPage] = useState(1)
-  const [pageSize, setPageSize] = useState(10)
+  const {
+    search,
+    setSearch,
+    page,
+    setPage,
+    pageSize,
+    setPageSize,
+    getFilter,
+    setFilter,
+    returnTo,
+  } = useListQueryState()
+  const statusFilter = getFilter('status') as LoanRequisitionStatus | ''
+  const setStatusFilter = (next: LoanRequisitionStatus | '') => setFilter('status', next)
   const [cancelTarget, setCancelTarget] = useState<CancelTarget | null>(null)
   const [cancellationReason, setCancellationReason] = useState('')
 
@@ -107,21 +117,19 @@ export function LoanRequisitionListView({
     Math.max(1, Math.ceil(totalCount / Math.max(1, effectivePageSize)))
 
   useEffect(() => {
-    setPage(1)
-  }, [search, effectiveStatus, pageSize])
-
-  useEffect(() => {
     if (page > totalPages) setPage(totalPages)
   }, [page, totalPages])
 
   const openDetail = (loanId: string) => {
     navigate(`/vehicle-loan/${encodeURIComponent(loanId)}`, {
-      state: { backPath: detailBackPath },
+      state: withListReturnTo(returnTo, { backPath: detailBackPath }),
     })
   }
 
   const openEdit = (loanId: string) => {
-    navigate(`/vehicle-loan/requisition/${encodeURIComponent(loanId)}/edit`)
+    navigate(`/vehicle-loan/requisition/${encodeURIComponent(loanId)}/edit`, {
+      state: withListReturnTo(returnTo),
+    })
   }
 
   const cancelMutation = useMutation({
@@ -193,7 +201,7 @@ export function LoanRequisitionListView({
             </h1>
             {createPath && crud.canCreate ? (
               <Button asChild className="w-full sm:w-auto">
-                <Link to={createPath}>
+                <Link to={createPath} state={withListReturnTo(returnTo)}>
                   <Plus className="mr-1 h-4 w-4" />
                   {createLabel}
                 </Link>
@@ -205,7 +213,6 @@ export function LoanRequisitionListView({
             search={search}
             onSearchChange={(value) => {
               setSearch(value)
-              setPage(1)
             }}
             searchPlaceholder="Search ..."
             searchAriaLabel={searchAriaLabel}
@@ -215,7 +222,6 @@ export function LoanRequisitionListView({
                   value={statusFilter}
                   onChange={(value) => {
                     setStatusFilter(value as LoanRequisitionStatus | '')
-                    setPage(1)
                   }}
                   options={STATUS_FILTER_OPTIONS}
                   placeholder="All Statuses"
@@ -385,7 +391,6 @@ export function LoanRequisitionListView({
               onPageChange={setPage}
               onPageSizeChange={(next) => {
                 setPageSize(next)
-                setPage(1)
               }}
             />
           ) : null}

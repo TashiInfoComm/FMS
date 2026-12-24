@@ -5,7 +5,7 @@
  */
 import { CircleCheck } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { Button } from '@/components/ui/button'
@@ -37,6 +37,7 @@ import {
   type OrgTierSelection,
 } from '@/features/user/lib/groups-api'
 import { PageHeader } from '@/shared/components/PageHeader'
+import { resolveListReturnTo } from '@/shared/hooks/useListQueryState'
 import { useRouteCrudPermissions } from '@/shared/hooks/useRouteCrudPermissions'
 import { formatRealmRoleDisplayName } from '@/shared/lib/format-realm-role-display'
 import { showErrorToast, showSuccessToast } from '@/shared/lib/toast'
@@ -73,6 +74,7 @@ export function DirectoryUserRegistrationForm({
   ndiBootstrap = null,
 }: DirectoryUserRegistrationFormProps) {
   const navigate = useNavigate()
+  const location = useLocation()
   const ndiWelcomeRef = useRef(false)
   const queryClient = useQueryClient()
   const crud = useRouteCrudPermissions('/users')
@@ -977,7 +979,7 @@ export function DirectoryUserRegistrationForm({
           {isAdmin ? (
             <div className="flex flex-wrap items-center gap-3">
               <Button variant="destructive" asChild>
-                <Link to="/users">Close</Link>
+                <Link to={resolveListReturnTo(location.state, '/users')}>Close</Link>
               </Button>
               <Button
                 disabled={formLocked || createMutation.isPending || !profile}

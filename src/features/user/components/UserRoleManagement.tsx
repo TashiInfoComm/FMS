@@ -34,6 +34,7 @@ import {
 } from '@/features/user/lib/roles-api'
 import { PageHeader } from '@/shared/components/PageHeader'
 import { TablePagination } from '@/shared/components/TablePagination'
+import { useListQueryState } from '@/shared/hooks/useListQueryState'
 import { useRouteCrudPermissions } from '@/shared/hooks/useRouteCrudPermissions'
 import { formatRealmRoleDisplayName } from '@/shared/lib/format-realm-role-display'
 import { showErrorToast, showSuccessToast } from '@/shared/lib/toast'
@@ -111,9 +112,7 @@ function mapRows(records: ReturnType<typeof rolesToArray>, serialBase: number): 
 
 /** React Query list + optional create modal that seeds `POST /admin/roles/bulk`. */
 export function UserRoleManagement() {
-  const [search, setSearch] = useState('')
-  const [page, setPage] = useState(1)
-  const [pageSize, setPageSize] = useState(10)
+  const { search, setSearch, page, setPage, pageSize, setPageSize } = useListQueryState()
   const [createOpen, setCreateOpen] = useState(false)
   const [createName, setCreateName] = useState('')
   const [createDescription, setCreateDescription] = useState('')
@@ -279,7 +278,6 @@ export function UserRoleManagement() {
               value={search}
               onChange={(event) => {
                 setSearch(event.target.value);
-                setPage(1);
               }}
               placeholder="Search role name or description…"
               className="pl-9"
@@ -409,7 +407,6 @@ export function UserRoleManagement() {
             }
             onPageSizeChange={(nextPageSize) => {
               setPageSize(nextPageSize);
-              setPage(1);
             }}
           />
         </CardContent>

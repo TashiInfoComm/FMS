@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { Search } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 
 import { Card, CardContent } from '@/components/ui/card'
@@ -19,6 +19,7 @@ import {
     rowActionsContainerClassName,
 } from '@/shared/components/TableRowActionButtons'
 import { TablePagination } from '@/shared/components/TablePagination'
+import { useListQueryState, withListReturnTo } from '@/shared/hooks/useListQueryState'
 import { useRouteCrudPermissions } from '@/shared/hooks/useRouteCrudPermissions'
 
 const TABLE_COLUMN_COUNT = 7
@@ -27,9 +28,8 @@ const LIST_PATH = '/emergency/dispatched'
 function EmergencyDispatchedList() {
     const navigate = useNavigate()
     const crud = useRouteCrudPermissions(LIST_PATH)
-    const [search, setSearch] = useState('')
-    const [page, setPage] = useState(1)
-    const [pageSize, setPageSize] = useState(10)
+    const { search, setSearch, page, setPage, pageSize, setPageSize, returnTo } =
+        useListQueryState()
 
     const listQuery = useQuery({
         queryKey: ['emergency', 'dispatch-requests', search, page, pageSize],
@@ -44,16 +44,12 @@ function EmergencyDispatchedList() {
         listQuery.data?.totalPages ?? Math.max(1, Math.ceil(totalCount / Math.max(1, pageSize)))
 
     useEffect(() => {
-        setPage(1)
-    }, [search, pageSize])
-
-    useEffect(() => {
         if (page > totalPages) setPage(totalPages)
     }, [page, totalPages])
 
     const openDetail = (incidentId: string) => {
         navigate(`/emergency/broadcast/${encodeURIComponent(incidentId)}`, {
-            state: { backPath: LIST_PATH },
+            state: withListReturnTo(returnTo, { backPath: LIST_PATH }),
         })
     }
 
@@ -221,7 +217,6 @@ function EmergencyDispatchedList() {
                             onPageChange={setPage}
                             onPageSizeChange={(next) => {
                                 setPageSize(next)
-                                setPage(1)
                             }}
                         />
                     ) : null}

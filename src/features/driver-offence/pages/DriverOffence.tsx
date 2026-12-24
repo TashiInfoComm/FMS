@@ -23,11 +23,10 @@ import {
   MobileListField,
 } from '@/shared/components/MobileListCard'
 import { TablePagination } from '@/shared/components/TablePagination'
+import { useListQueryState } from '@/shared/hooks/useListQueryState'
 
 function DriverOffence() {
-  const [search, setSearch] = useState('')
-  const [page, setPage] = useState(1)
-  const [pageSize, setPageSize] = useState(10)
+  const { search, setSearch, page, setPage, pageSize, setPageSize } = useListQueryState()
   const [selectedId, setSelectedId] = useState<string | null>(null)
 
   const filteredRows = useMemo(
@@ -44,10 +43,6 @@ function DriverOffence() {
     () => (selectedId ? getMockDriverOffenceDetail(selectedId) : null),
     [selectedId],
   )
-
-  useEffect(() => {
-    setPage(1)
-  }, [search, pageSize])
 
   useEffect(() => {
     if (page > paged.totalPages) setPage(paged.totalPages)
@@ -173,7 +168,6 @@ function DriverOffence() {
               onPageChange={setPage}
               onPageSizeChange={(next) => {
                 setPageSize(next)
-                setPage(1)
               }}
             />
           ) : null}

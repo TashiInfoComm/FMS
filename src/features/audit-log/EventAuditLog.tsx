@@ -1,6 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
 
 import { Card, CardContent } from '@/components/ui/card'
 import { AuditEventDetailsDialog } from '@/features/audit-log/AuditEventDetailsDialog'
@@ -28,6 +27,7 @@ import {
   rowActionsContainerClassName,
 } from '@/shared/components/TableRowActionButtons'
 import { TablePagination } from '@/shared/components/TablePagination'
+import { useListQueryState } from '@/shared/hooks/useListQueryState'
 import { useRouteCrudPermissions } from '@/shared/hooks/useRouteCrudPermissions'
 import { getApiErrorMessage } from '@/shared/lib/api-error'
 
@@ -58,11 +58,9 @@ function ActionBadge({ action }: { action: string }) {
 
 export default function EventAuditLog() {
   const crud = useRouteCrudPermissions('/audit/events')
-  const [searchParams, setSearchParams] = useSearchParams()
-  const resourceType = parseAuditResourceType(searchParams.get('resource_type'))
-  const [search, setSearch] = useState('')
-  const [page, setPage] = useState(1)
-  const [pageSize, setPageSize] = useState(10)
+  const { search, setSearch, page, setPage, pageSize, setPageSize, getFilter, setFilters } =
+    useListQueryState()
+  const resourceType = parseAuditResourceType(getFilter('resource_type'))
   const [selectedEvent, setSelectedEvent] = useState<AuditEventRow | null>(null)
   const tabRefs = useRef<Partial<Record<AuditResourceTypeName, HTMLButtonElement | null>>>({})
 
@@ -92,11 +90,10 @@ export default function EventAuditLog() {
 
   const selectResourceType = (next: AuditResourceTypeName) => {
     if (next === resourceType) return
-    const params = new URLSearchParams(searchParams)
-    params.set('resource_type', next)
-    setSearchParams(params, { replace: true })
-    setPage(1)
-    setSearch('')
+    setFilters({
+      resource_type: { value: next },
+      search: { value: '' },
+    })
     setSelectedEvent(null)
   }
 
@@ -151,7 +148,6 @@ export default function EventAuditLog() {
               search={search}
               onSearchChange={(next) => {
                 setSearch(next)
-                setPage(1)
               }}
               searchPlaceholder="Search action, user, details…"
               searchAriaLabel={`Search ${activeResource.label} audit events`}
@@ -269,7 +265,6 @@ export default function EventAuditLog() {
             onPageChange={(nextPage) => setPage(Math.max(1, Math.min(nextPage, totalPages)))}
             onPageSizeChange={(nextPageSize) => {
               setPageSize(nextPageSize)
-              setPage(1)
             }}
           />
         </CardContent>

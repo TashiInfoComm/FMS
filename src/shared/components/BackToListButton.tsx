@@ -1,5 +1,5 @@
 import { ArrowLeft } from 'lucide-react'
-import { Link } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 
 import { cn } from '@/lib/utils'
 
@@ -14,6 +14,17 @@ type BackToListButtonProps = {
   className?: string
 }
 
+function readReturnTo(state: unknown): string {
+  if (!state || typeof state !== 'object') return ''
+  const value = (state as { returnTo?: unknown }).returnTo
+  return typeof value === 'string' ? value.trim() : ''
+}
+
+function pathnameOf(url: string): string {
+  const queryIndex = url.indexOf('?')
+  return queryIndex === -1 ? url : url.slice(0, queryIndex)
+}
+
 export function BackToListButton({
   to,
   state,
@@ -21,6 +32,12 @@ export function BackToListButton({
   label = 'Back to list',
   className,
 }: BackToListButtonProps) {
+  const location = useLocation()
+  const returnTo = readReturnTo(location.state)
+  const target =
+    returnTo && (!to || pathnameOf(returnTo) === pathnameOf(to))
+      ? returnTo
+      : to || returnTo
   const content = (
     <>
       <ArrowLeft className="h-3.5 w-3.5 shrink-0" aria-hidden />
@@ -28,9 +45,9 @@ export function BackToListButton({
     </>
   )
 
-  if (to) {
+  if (target) {
     return (
-      <Link to={to} state={state} className={cn(backToListClassName, className)}>
+      <Link to={target} state={state} className={cn(backToListClassName, className)}>
         {content}
       </Link>
     )

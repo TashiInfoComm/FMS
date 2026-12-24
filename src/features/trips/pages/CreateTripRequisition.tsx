@@ -13,7 +13,7 @@ import {
   Users,
 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { Badge } from '@/components/ui/badge'
@@ -51,6 +51,7 @@ import type { ApiRecord } from '@/features/user/lib/roles-api'
 import { useUserStore } from '@/services/user-store'
 import { BackToListButton } from '@/shared/components/BackToListButton'
 import { PageHeader } from '@/shared/components/PageHeader'
+import { resolveListReturnTo } from '@/shared/hooks/useListQueryState'
 import { useRouteCrudPermissions } from '@/shared/hooks/useRouteCrudPermissions'
 import { showErrorToast, showSuccessToast } from '@/shared/lib/toast'
 import { isUuidLike } from '@/shared/lib/organogram-master-lookup'
@@ -254,6 +255,7 @@ function TripApprovedDialog({
 
 function CreateTripRequisition() {
   const navigate = useNavigate()
+  const location = useLocation()
   const queryClient = useQueryClient()
   // Create URL is not a sidebar sub-menu route; permissions match the list page entry.
   const crud = useRouteCrudPermissions('/trip/requisition')
@@ -815,7 +817,7 @@ function CreateTripRequisition() {
 
         <div className="flex flex-wrap gap-3">
           <Button variant="destructive" asChild>
-            <Link to="/trip/requisition">Close</Link>
+            <Link to={resolveListReturnTo(location.state, '/trip/requisition')}>Close</Link>
           </Button>
           <Button
             type="button"

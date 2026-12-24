@@ -61,6 +61,7 @@ import {
   rowActionsContainerClassName,
 } from "@/shared/components/TableRowActionButtons";
 import { useAccessControl } from "@/shared/hooks/useAccessControl";
+import { useListQueryState, withListReturnTo } from "@/shared/hooks/useListQueryState";
 import { roleMatches } from "@/shared/lib/designated-mto-access";
 import { useRouteCrudPermissions } from "@/shared/hooks/useRouteCrudPermissions";
 import { showErrorToast, showSuccessToast } from "@/shared/lib/toast";
@@ -80,15 +81,31 @@ export function VehicleManagementPage() {
     roleMatches(apiRoleName, "fms-super-admin") ||
     roleMatches(role, "fms-highest-admin") ||
     roleMatches(apiRoleName, "fms-highest-admin");
-  const [org, setOrg] = useState<ReportOrgFilterValues>({
+  const {
+    search,
+    setSearch,
+    page,
+    setPage,
+    pageSize,
+    setPageSize,
+    getFilter,
+    setFilter,
+    setFilters,
+    returnTo,
+  } = useListQueryState();
+  const org: ReportOrgFilterValues = {
     ...EMPTY_REPORT_ORG_FILTER,
-  });
-  const [agencyMapped, setAgencyMapped] = useState(true);
+    agencyId: getFilter("agency"),
+    agencyCode: getFilter("agency_code"),
+    departmentId: getFilter("department"),
+    departmentCode: getFilter("department_code"),
+    divisionId: getFilter("division"),
+    divisionCode: getFilter("division_code"),
+    subDivisionId: getFilter("subdivision"),
+  };
+  const agencyMapped = getFilter("agency_mapped", "true") !== "false";
   const [mappingVehicleId, setMappingVehicleId] = useState<string | null>(null);
   const queryClient = useQueryClient();
-  const [search, setSearch] = useState("");
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [selectedVehicleId, setSelectedVehicleId] = useState<string | null>(
     null,
@@ -327,7 +344,7 @@ export function VehicleManagementPage() {
         <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
           {canViewFleetGpsMap(role) ? (
             <Button asChild variant="outline" className="w-full sm:w-auto">
-              <Link to="/vehicle/fleet-map">
+              <Link to="/vehicle/fleet-map" state={withListReturnTo(returnTo)}>
                 <MapPinSearch className="mr-1 h-4 w-4" />
                 Fleet map
               </Link>
@@ -366,7 +383,7 @@ export function VehicleManagementPage() {
           ) : null}
           {!isSuperAdmin && crud.canCreate ? (
             <Button asChild className="w-full sm:w-auto">
-              <Link to="/vehicle/add">
+              <Link to="/vehicle/add" state={withListReturnTo(returnTo)}>
                 <Plus className="mr-1 h-4 w-4" />
                 Add New
               </Link>
@@ -381,8 +398,16 @@ export function VehicleManagementPage() {
             <ReportOrgFilters
               org={org}
               onOrgChange={(next) => {
-                setOrg((current) => ({ ...current, ...next }));
-                setPage(1);
+                const merged = { ...org, ...next };
+                setFilters({
+                  agency: { value: merged.agencyId },
+                  agency_code: { value: merged.agencyCode },
+                  department: { value: merged.departmentId },
+                  department_code: { value: merged.departmentCode },
+                  division: { value: merged.divisionId },
+                  division_code: { value: merged.divisionCode },
+                  subdivision: { value: merged.subDivisionId },
+                });
               }}
             />
           ) : null}
@@ -398,8 +423,7 @@ export function VehicleManagementPage() {
                   id="vehicle-agency-mapped"
                   checked={agencyMapped}
                   onCheckedChange={(checked) => {
-                    setAgencyMapped(checked);
-                    setPage(1);
+                    setFilter("agency_mapped", checked ? "true" : "false", "true");
                   }}
                 />
                 <Label htmlFor="vehicle-agency-mapped" className="text-sm font-medium">
@@ -413,7 +437,6 @@ export function VehicleManagementPage() {
                 value={search}
                 onChange={(event) => {
                   setSearch(event.target.value);
-                  setPage(1);
                 }}
                 placeholder="Search by vehicle name"
                 className="pl-9"
@@ -489,6 +512,7 @@ export function VehicleManagementPage() {
                       onLocate={setTrackedVehicle}
                       deleteBusy={deleteMutation.isPending}
                       assignQuotaBusy={assignQuotaMutation.isPending}
+                      returnTo={returnTo}
                     />
                   ))
                 )}
@@ -521,6 +545,7 @@ export function VehicleManagementPage() {
                   onLocate={setTrackedVehicle}
                   deleteBusy={deleteMutation.isPending}
                   assignQuotaBusy={assignQuotaMutation.isPending}
+                  returnTo={returnTo}
                 />
               ))
             )}
@@ -536,7 +561,6 @@ export function VehicleManagementPage() {
             }
             onPageSizeChange={(nextPageSize) => {
               setPageSize(nextPageSize);
-              setPage(1);
             }}
           />
         </CardContent>
@@ -704,6 +728,7 @@ function VehicleMobileCard({
   onLocate,
   deleteBusy,
   assignQuotaBusy,
+  returnTo,
 }: {
   serialNo: number;
   vehicle: VehicleListRow;
@@ -715,6 +740,7 @@ function VehicleMobileCard({
   onLocate: (vehicle: VehicleListRow) => void;
   deleteBusy: boolean;
   assignQuotaBusy: boolean;
+  returnTo: string;
 }) {
   const navigate = useNavigate();
   const needsQuotaInitial =
@@ -777,7 +803,9 @@ function VehicleMobileCard({
           type="button"
           disabled={!crud.canRead}
           onClick={() =>
-            navigate(`/vehicle/list/${encodeURIComponent(vehicle.id)}`)
+            navigate(`/vehicle/list/${encodeURIComponent(vehicle.id)}`, {
+              state: withListReturnTo(returnTo),
+            })
           }
         />
         <LocateVehicleButton vehicle={vehicle} onLocate={onLocate} />
@@ -802,6 +830,7 @@ function VehicleTableRow({
   onLocate,
   deleteBusy,
   assignQuotaBusy,
+  returnTo,
 }: {
   serialNo: number;
   vehicle: VehicleListRow;
@@ -813,6 +842,7 @@ function VehicleTableRow({
   onLocate: (vehicle: VehicleListRow) => void;
   deleteBusy: boolean;
   assignQuotaBusy: boolean;
+  returnTo: string;
 }) {
   const navigate = useNavigate();
   const needsQuotaInitial =
@@ -875,7 +905,9 @@ function VehicleTableRow({
             type="button"
             disabled={!crud.canRead}
             onClick={() =>
-              navigate(`/vehicle/list/${encodeURIComponent(vehicle.id)}`)
+              navigate(`/vehicle/list/${encodeURIComponent(vehicle.id)}`, {
+                state: withListReturnTo(returnTo),
+              })
             }
           />
           <LocateVehicleButton vehicle={vehicle} onLocate={onLocate} />
@@ -883,7 +915,9 @@ function VehicleTableRow({
             type="button"
             disabled={!crud.canUpdate}
             onClick={() =>
-              navigate(`/vehicle/list/${encodeURIComponent(vehicle.id)}/edit`)
+              navigate(`/vehicle/list/${encodeURIComponent(vehicle.id)}/edit`, {
+                state: withListReturnTo(returnTo),
+              })
             }
           />
 

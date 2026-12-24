@@ -39,6 +39,7 @@ import {
   rowActionsContainerClassName,
 } from '@/shared/components/TableRowActionButtons'
 import { TablePagination } from '@/shared/components/TablePagination'
+import { useListQueryState, withListReturnTo } from '@/shared/hooks/useListQueryState'
 import { useRouteCrudPermissions } from '@/shared/hooks/useRouteCrudPermissions'
 import { nowDatetimeLocalValue } from '@/shared/lib/date-input'
 import { showErrorToast, showSuccessToast } from '@/shared/lib/toast'
@@ -61,9 +62,8 @@ function EmergencyBroadcast() {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const crud = useRouteCrudPermissions('/emergency/broadcast')
-  const [search, setSearch] = useState('')
-  const [page, setPage] = useState(1)
-  const [pageSize, setPageSize] = useState(10)
+  const { search, setSearch, page, setPage, pageSize, setPageSize, returnTo } =
+    useListQueryState()
 
   const [cancelTarget, setCancelTarget] = useState<ActionTarget | null>(null)
   const [cancelRemarks, setCancelRemarks] = useState('')
@@ -87,10 +87,6 @@ function EmergencyBroadcast() {
   const totalCount = listQuery.data?.totalCount ?? 0
   const totalPages =
     listQuery.data?.totalPages ?? Math.max(1, Math.ceil(totalCount / Math.max(1, pageSize)))
-
-  useEffect(() => {
-    setPage(1)
-  }, [search, pageSize])
 
   useEffect(() => {
     if (page > totalPages) setPage(totalPages)
@@ -158,7 +154,7 @@ function EmergencyBroadcast() {
 
   const openDetail = (incidentId: string) => {
     navigate(`/emergency/broadcast/${encodeURIComponent(incidentId)}`, {
-      state: { backPath: '/emergency/broadcast' },
+      state: withListReturnTo(returnTo, { backPath: '/emergency/broadcast' }),
     })
   }
 
@@ -316,7 +312,11 @@ function EmergencyBroadcast() {
           <Button
             type="button"
             className="w-full bg-[var(--fms-button)] text-white hover:bg-[var(--fms-button-hover)] sm:w-auto"
-            onClick={() => navigate('/emergency/broadcast/create')}
+            onClick={() =>
+              navigate('/emergency/broadcast/create', {
+                state: withListReturnTo(returnTo),
+              })
+            }
           >
             <Plus className="mr-1 h-4 w-4" />
             New Requirement
@@ -453,7 +453,6 @@ function EmergencyBroadcast() {
               onPageChange={setPage}
               onPageSizeChange={(next) => {
                 setPageSize(next)
-                setPage(1)
               }}
             />
           ) : null}

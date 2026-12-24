@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
 
 import { Card, CardContent } from '@/components/ui/card'
@@ -25,6 +25,7 @@ import {
 } from '@/shared/components/TableRowActionButtons'
 import { TablePagination } from '@/shared/components/TablePagination'
 import { useAccessControl } from '@/shared/hooks/useAccessControl'
+import { useListQueryState, withListReturnTo } from '@/shared/hooks/useListQueryState'
 import { useRouteCrudPermissions } from '@/shared/hooks/useRouteCrudPermissions'
 import { canShowDesignatedParkingLog } from '@/shared/lib/designated-mto-access'
 
@@ -61,10 +62,19 @@ export default function ReimbursementClaims() {
     const claimColumns = showDriverColumn
         ? (['Reference No.', 'Month', 'Driver', 'Amount', 'Status'] as const)
         : BASE_CLAIM_COLUMNS
-    const [search, setSearch] = useState('')
-    const [designationType, setDesignationType] = useState('')
-    const [page, setPage] = useState(1)
-    const [pageSize, setPageSize] = useState(10)
+    const {
+        search,
+        setSearch,
+        page,
+        setPage,
+        pageSize,
+        setPageSize,
+        getFilter,
+        setFilter,
+        returnTo,
+    } = useListQueryState()
+    const designationType = getFilter('designation_type')
+    const setDesignationType = (next: string) => setFilter('designation_type', next)
     const designationTypeParam = showDesignatedTypeFilter ? designationType.trim() : ''
 
     const logsQuery = useQuery({
@@ -99,10 +109,6 @@ export default function ReimbursementClaims() {
     const pageRows = filteredClaims.slice(pageStart, pageStart + pageSize)
 
     useEffect(() => {
-        setPage(1)
-    }, [search, designationTypeParam, pageSize])
-
-    useEffect(() => {
         if (page > totalPages) setPage(totalPages)
     }, [page, totalPages])
 
@@ -120,7 +126,6 @@ export default function ReimbursementClaims() {
                         search={search}
                         onSearchChange={(value) => {
                             setSearch(value)
-                            setPage(1)
                         }}
                         searchPlaceholder="Search claims"
                         searchAriaLabel="Search reimbursement claims"
@@ -130,7 +135,6 @@ export default function ReimbursementClaims() {
                                     value={designationType}
                                     onChange={(next) => {
                                         setDesignationType(next)
-                                        setPage(1)
                                     }}
                                 />
                             ) : null
@@ -218,6 +222,7 @@ export default function ReimbursementClaims() {
                                                         onClick={() =>
                                                             navigate(
                                                                 `/parking/reimbursement-claims/${encodeURIComponent(row.id)}`,
+                                                                { state: withListReturnTo(returnTo) },
                                                             )
                                                         }
                                                     />
@@ -268,6 +273,7 @@ export default function ReimbursementClaims() {
                                             onClick={() =>
                                                 navigate(
                                                     `/parking/reimbursement-claims/${encodeURIComponent(row.id)}`,
+                                                    { state: withListReturnTo(returnTo) },
                                                 )
                                             }
                                         />
@@ -285,7 +291,6 @@ export default function ReimbursementClaims() {
                         onPageChange={(nextPage) => setPage(Math.max(1, Math.min(nextPage, totalPages)))}
                         onPageSizeChange={(nextPageSize) => {
                             setPageSize(nextPageSize)
-                            setPage(1)
                         }}
                     />
                 </CardContent>

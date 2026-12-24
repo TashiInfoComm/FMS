@@ -35,6 +35,7 @@ import {
 import { TablePagination } from '@/shared/components/TablePagination'
 import { useUserStore } from '@/services/user-store'
 import { useAccessControl } from '@/shared/hooks/useAccessControl'
+import { useListQueryState, withListReturnTo } from '@/shared/hooks/useListQueryState'
 import { useRouteCrudPermissions } from '@/shared/hooks/useRouteCrudPermissions'
 import { roleMatches, userHandlesDesignatedVehicles } from '@/shared/lib/designated-mto-access'
 import { showErrorToast, showSuccessToast } from '@/shared/lib/toast'
@@ -57,9 +58,8 @@ export default function SecretariatTripRequisition() {
   const canCreate = role === 'fms-mto'
   const isAgencyMto =
     roleMatches(role, 'fms-mto') && !userHandlesDesignatedVehicles(currentUser)
-  const [search, setSearch] = useState('')
-  const [page, setPage] = useState(1)
-  const [pageSize, setPageSize] = useState(10)
+  const { search, setSearch, page, setPage, pageSize, setPageSize, returnTo } =
+    useListQueryState()
   const [cancelTarget, setCancelTarget] = useState<{ id: string; referenceNo: string } | null>(
     null,
   )
@@ -80,15 +80,13 @@ export default function SecretariatTripRequisition() {
     Math.max(1, Math.ceil(totalCount / Math.max(1, effectivePageSize)))
 
   useEffect(() => {
-    setPage(1)
-  }, [search, pageSize])
-
-  useEffect(() => {
     if (page > totalPages) setPage(totalPages)
   }, [page, totalPages])
 
   const openDetail = (id: string) => {
-    navigate(`${LIST_PATH}/${encodeURIComponent(id)}`)
+    navigate(`${LIST_PATH}/${encodeURIComponent(id)}`, {
+      state: withListReturnTo(returnTo),
+    })
   }
 
   const canExtendRow = (status: string, extensionStatus: string) =>
@@ -97,7 +95,9 @@ export default function SecretariatTripRequisition() {
     !extensionStatus.trim()
 
   const openExtension = (id: string) => {
-    navigate(`${LIST_PATH}/${encodeURIComponent(id)}`, { state: { extendTrip: true } })
+    navigate(`${LIST_PATH}/${encodeURIComponent(id)}`, {
+      state: withListReturnTo(returnTo, { extendTrip: true }),
+    })
   }
 
   const canCancelRow = (status: string) =>
@@ -142,7 +142,7 @@ export default function SecretariatTripRequisition() {
         />
         {canCreate ? (
           <Button asChild className="w-full sm:w-auto">
-            <Link to={`${LIST_PATH}/create`}>
+            <Link to={`${LIST_PATH}/create`} state={withListReturnTo(returnTo)}>
               <Plus className="mr-1 h-4 w-4" />
               Create Secretariat Trip Requisition
             </Link>
@@ -156,7 +156,6 @@ export default function SecretariatTripRequisition() {
             search={search}
             onSearchChange={(next) => {
               setSearch(next)
-              setPage(1)
             }}
             searchPlaceholder="Search trip type, purpose, route, status…"
             searchAriaLabel="Search secretariat trip requisitions"
@@ -329,7 +328,6 @@ export default function SecretariatTripRequisition() {
             onPageChange={(nextPage) => setPage(Math.max(1, Math.min(nextPage, totalPages)))}
             onPageSizeChange={(nextPageSize) => {
               setPageSize(nextPageSize)
-              setPage(1)
             }}
           />
         </CardContent>

@@ -38,3 +38,35 @@ export function formatEmergencyBroadcastStatusLabel(
 export function emergencyBroadcastStatusStyles(status: EmergencyBroadcastStatus) {
   return STATUS_STYLES[status]
 }
+
+/** Fuel level enum sent on emergency deploy (`opening_fuel_level`). */
+export const EMERGENCY_DEPLOY_FUEL_LEVEL_OPTIONS = [
+  { value: 'FULL', label: 'Full' },
+  { value: 'THREE_QUARTER', label: '3/4' },
+  { value: 'HALF', label: '1/2' },
+  { value: 'QUARTER', label: '1/4' },
+  { value: 'EMPTY', label: 'Empty' },
+] as const
+
+export type EmergencyDeployFuelLevel =
+  (typeof EMERGENCY_DEPLOY_FUEL_LEVEL_OPTIONS)[number]['value']
+
+export function isEmergencyDeployFuelLevel(
+  value: string,
+): value is EmergencyDeployFuelLevel {
+  return EMERGENCY_DEPLOY_FUEL_LEVEL_OPTIONS.some((option) => option.value === value)
+}
+
+export function formatEmergencyDeployFuelLevelLabel(value: string): string {
+  const normalized = value.trim().toUpperCase()
+  const match = EMERGENCY_DEPLOY_FUEL_LEVEL_OPTIONS.find(
+    (option) => option.value === normalized,
+  )
+  if (match) return match.label
+  if (!normalized) return '—'
+  return normalized
+    .toLowerCase()
+    .split('_')
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(' ')
+}

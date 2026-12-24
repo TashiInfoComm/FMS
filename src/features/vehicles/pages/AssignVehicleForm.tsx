@@ -20,6 +20,7 @@ import { searchUserDetailByCid } from '@/features/user/lib/users-api'
 import { BackToListButton } from '@/shared/components/BackToListButton'
 import { PageHeader } from '@/shared/components/PageHeader'
 import { isUuidLike } from '@/shared/lib/organogram-master-lookup'
+import { resolveListReturnTo } from '@/shared/hooks/useListQueryState'
 import { useRouteCrudPermissions } from '@/shared/hooks/useRouteCrudPermissions'
 import { showErrorToast, showSuccessToast } from '@/shared/lib/toast'
 
@@ -414,7 +415,7 @@ export function AssignVehicleForm({ mode, assignmentId }: AssignVehicleFormProps
 
           <div className="flex items-center gap-3">
             <Button variant="destructive" asChild>
-              <Link to={isEdit && assignmentId ? `/assign-driver/${encodeURIComponent(assignmentId)}` : driversListPath}>
+              <Link to={isEdit && assignmentId ? `/assign-driver/${encodeURIComponent(assignmentId)}` : resolveListReturnTo(location.state, driversListPath)}>
                 Close
               </Link>
             </Button>

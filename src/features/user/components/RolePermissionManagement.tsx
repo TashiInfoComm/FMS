@@ -36,6 +36,7 @@ import {
 import { DeleteDialog } from '@/shared/components/DeleteDialog'
 import { BackToListButton } from '@/shared/components/BackToListButton'
 import { PageHeader } from '@/shared/components/PageHeader'
+import { useListQueryState } from '@/shared/hooks/useListQueryState'
 import { useRouteCrudPermissions } from '@/shared/hooks/useRouteCrudPermissions'
 import {
   DeleteRowActionButton,
@@ -432,9 +433,7 @@ function PermissionMatrixEdit({
 export function RolePermissionManagement() {
   const [mode, setMode] = useState<ViewMode>('list')
   const [selectedRoleName, setSelectedRoleName] = useState('')
-  const [search, setSearch] = useState('')
-  const [page, setPage] = useState(1)
-  const [pageSize, setPageSize] = useState(10)
+  const { search, setSearch, page, setPage, pageSize, setPageSize } = useListQueryState()
 
   const [nameInput, setNameInput] = useState('')
   const [descriptionInput, setDescriptionInput] = useState('')
@@ -648,7 +647,6 @@ export function RolePermissionManagement() {
                 value={search}
                 onChange={(event) => {
                   setSearch(event.target.value)
-                  setPage(1)
                 }}
                 placeholder="Search role name…"
                 className="pl-9"
@@ -751,7 +749,6 @@ export function RolePermissionManagement() {
               onPageChange={(nextPage) => setPage(Math.max(1, Math.min(nextPage, totalPages)))}
               onPageSizeChange={(nextPageSize) => {
                 setPageSize(nextPageSize)
-                setPage(1)
               }}
             />
           </CardContent>

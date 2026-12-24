@@ -54,6 +54,15 @@ export type EmergencyIncidentDeploymentItem = {
   statusLabel: string
   deployedAt?: string
   deployedByName?: string
+  /** Parent deployment id sent to `POST .../closing-readings`. */
+  deploymentId: string
+  openingOdometerKm: number | null
+  openingOdometerLabel: string
+  openingFuelLevelLabel: string
+  closingOdometerKm: number | null
+  closingFuelLevel: string
+  closingOdometerLabel: string
+  closingFuelLevelLabel: string
 }
 
 /** One agency under an `agency_assignments` entry. */
@@ -131,6 +140,8 @@ export type EmergencyAvailableVehicle = {
   status: string
   movementStatus: string
   vehicleTypeId: string
+  /** Current odometer from the vehicle list, used to prefill opening odometer. */
+  currentOdometer: string
 }
 
 export type EmergencyAgencyAssignmentAgency = {

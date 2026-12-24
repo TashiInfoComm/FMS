@@ -174,11 +174,30 @@ function isSecretariatVehicle(designationType: string) {
   return designationType.trim().toUpperCase() === 'SECRETARIAT'
 }
 
+function isElectricEnergySource(energySource: string) {
+  return energySource.trim().toUpperCase() === 'ELECTRIC'
+}
+
+function readRecordText(value: unknown): string {
+  if (typeof value === 'string') return value
+  if (value && typeof value === 'object' && !Array.isArray(value)) {
+    const nested = value as ApiRecord
+    const name = nested.name ?? nested.label ?? nested.code
+    return typeof name === 'string' ? name : ''
+  }
+  return ''
+}
+
 function readDesignationType(record: ApiRecord | undefined): string {
   if (!record) return ''
   const flat = flattenVehicleDetailRecord(record)
-  const value = flat.designation_type ?? flat.designationType
-  return typeof value === 'string' ? value : ''
+  return readRecordText(flat.designation_type ?? flat.designationType)
+}
+
+function readEnergySource(record: ApiRecord | undefined): string {
+  if (!record) return ''
+  const flat = flattenVehicleDetailRecord(record)
+  return readRecordText(flat.energy_source ?? flat.energySource)
 }
 
 export function VehicleDetailPage() {
@@ -217,12 +236,18 @@ export function VehicleDetailPage() {
     () => readDesignationType(vehicleQuery.data),
     [vehicleQuery.data],
   )
+  const energySource = useMemo(
+    () => readEnergySource(vehicleQuery.data),
+    [vehicleQuery.data],
+  )
+  const secretariatDriverAssignmentBlocked =
+    isSecretariatVehicle(designationType) && !isElectricEnergySource(energySource)
   const driverAssignmentDisabled =
     !crud.canAssign ||
     vehicleQuery.isLoading ||
     vehicleQuery.isError ||
     !vehicleQuery.data ||
-    isSecretariatVehicle(designationType)
+    secretariatDriverAssignmentBlocked
 
   if (crud.isLoading || !crud.isResolved) {
     return (

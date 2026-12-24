@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { Search } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
 
 import { Badge } from '@/components/ui/badge'
@@ -15,6 +15,7 @@ import {
   rowActionsContainerClassName,
 } from '@/shared/components/TableRowActionButtons'
 import { TablePagination } from '@/shared/components/TablePagination'
+import { useListQueryState, withListReturnTo } from '@/shared/hooks/useListQueryState'
 import { useRouteCrudPermissions } from '@/shared/hooks/useRouteCrudPermissions'
 
 const COMPLETED_STATUS_FILTER = 'COMPLETED'
@@ -30,9 +31,8 @@ function ServiceRecordCell({ row }: { row: WorkOrderListItem }) {
 export default function ServiceRecord() {
   const navigate = useNavigate()
   const crud = useRouteCrudPermissions('/maintenance/records')
-  const [search, setSearch] = useState('')
-  const [page, setPage] = useState(1)
-  const [pageSize, setPageSize] = useState(10)
+  const { search, setSearch, page, setPage, pageSize, setPageSize, returnTo } =
+    useListQueryState()
 
   const listQuery = useQuery({
     queryKey: [
@@ -57,16 +57,12 @@ export default function ServiceRecord() {
   const serialBase = listQuery.data?.serialBase ?? (page - 1) * pageSize
 
   useEffect(() => {
-    setPage(1)
-  }, [search, pageSize])
-
-  useEffect(() => {
     if (page > totalPages) setPage(totalPages)
   }, [page, totalPages])
 
   const openDetail = (id: string) => {
     navigate(`/maintenance/work-orders/${encodeURIComponent(id)}`, {
-      state: { returnTo: '/maintenance/records' },
+      state: withListReturnTo(returnTo),
     })
   }
 
@@ -203,7 +199,6 @@ export default function ServiceRecord() {
             }
             onPageSizeChange={(nextPageSize) => {
               setPageSize(nextPageSize)
-              setPage(1)
             }}
           />
         </CardContent>

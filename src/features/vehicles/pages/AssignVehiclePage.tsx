@@ -21,6 +21,7 @@ import {
 import { PageHeader } from '@/shared/components/PageHeader'
 import { showErrorToast, showSuccessToast } from '@/shared/lib/toast'
 import { TablePagination } from '@/shared/components/TablePagination'
+import { useListQueryState, withListReturnTo } from '@/shared/hooks/useListQueryState'
 import { useRouteCrudPermissions } from '@/shared/hooks/useRouteCrudPermissions'
 import {
   DeleteRowActionButton,
@@ -65,9 +66,15 @@ export function AssignVehiclePage() {
   const crud = useRouteCrudPermissions("/vehicle/list");
   const navigate = useNavigate()
   const queryClient = useQueryClient()
-  const [query, setQuery] = useState('')
-  const [page, setPage] = useState(1)
-  const [pageSize, setPageSize] = useState(10)
+  const {
+    search: query,
+    setSearch: setQuery,
+    page,
+    setPage,
+    pageSize,
+    setPageSize,
+    returnTo,
+  } = useListQueryState()
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [selectedAssignmentId, setSelectedAssignmentId] = useState<string | null>(null)
   const assignmentsQuery = useQuery({
@@ -136,7 +143,10 @@ export function AssignVehiclePage() {
         />
         {crud.canAssign && vehicleId.trim() ? (
           <Button asChild className="w-full sm:w-auto">
-            <Link to={`/vehicle/list/${encodeURIComponent(vehicleId)}/assign-driver`}>
+            <Link
+              to={`/vehicle/list/${encodeURIComponent(vehicleId)}/assign-driver`}
+              state={withListReturnTo(returnTo)}
+            >
               <Plus className="mr-1 h-4 w-4" />
               Assign New
             </Link>
@@ -153,7 +163,6 @@ export function AssignVehiclePage() {
                 value={query}
                 onChange={(event) => {
                   setQuery(event.target.value);
-                  setPage(1);
                 }}
                 placeholder="Search by name or phone no."
                 className="pl-9"
@@ -257,7 +266,7 @@ export function AssignVehiclePage() {
                                 aria-label="View assignment details"
                                 onClick={() =>
                                   navigate(`/assign-driver/${encodeURIComponent(row.id)}`, {
-                                    state: { vehicleId },
+                                    state: withListReturnTo(returnTo, { vehicleId }),
                                   })
                                 }
                               />
@@ -268,7 +277,7 @@ export function AssignVehiclePage() {
                                 aria-label="Edit assignment"
                                 onClick={() =>
                                   navigate(`/assign-driver/${encodeURIComponent(row.id)}/edit`, {
-                                    state: { vehicleId },
+                                    state: withListReturnTo(returnTo, { vehicleId }),
                                   })
                                 }
                               />
@@ -330,7 +339,7 @@ export function AssignVehiclePage() {
                       aria-label="View assignment details"
                       onClick={() =>
                         navigate(`/assign-driver/${encodeURIComponent(row.id)}`, {
-                          state: { vehicleId },
+                          state: withListReturnTo(returnTo, { vehicleId }),
                         })
                       }
                     />
@@ -341,7 +350,7 @@ export function AssignVehiclePage() {
                       aria-label="Edit assignment"
                       onClick={() =>
                         navigate(`/assign-driver/${encodeURIComponent(row.id)}/edit`, {
-                          state: { vehicleId },
+                          state: withListReturnTo(returnTo, { vehicleId }),
                         })
                       }
                     />
@@ -366,7 +375,6 @@ export function AssignVehiclePage() {
             }
             onPageSizeChange={(nextPageSize) => {
               setPageSize(nextPageSize);
-              setPage(1);
             }}
           />
         </CardContent>

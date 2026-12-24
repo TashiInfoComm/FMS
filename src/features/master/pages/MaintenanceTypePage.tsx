@@ -22,6 +22,7 @@ import {
 } from '@/shared/components/TableRowActionButtons'
 import { TablePagination } from '@/shared/components/TablePagination'
 import { applyPagination } from '@/shared/utils/pagination'
+import { useListQueryState, withListReturnTo } from '@/shared/hooks/useListQueryState'
 import { useRouteCrudPermissions } from '@/shared/hooks/useRouteCrudPermissions'
 import { showErrorToast, showSuccessToast } from '@/shared/lib/toast'
 
@@ -94,9 +95,7 @@ function listPath(search: string, page: number, pageSize: number) {
 /** Paginated CRUD for maintenance types (shared master-page implementation). */
 export function MaintenanceTypePage() {
   const navigate = useNavigate()
-  const [search, setSearch] = useState('')
-  const [page, setPage] = useState(1)
-  const [pageSize, setPageSize] = useState(10)
+  const { search, setSearch, page, setPage, pageSize, setPageSize, returnTo } = useListQueryState()
   const [dialogOpen, setDialogOpen] = useState(false)
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [editingCode, setEditingCode] = useState<string | null>(null)
@@ -253,6 +252,7 @@ export function MaintenanceTypePage() {
     const query = params.toString()
     navigate(
       `/master/maintenance-type/${encodeURIComponent(row.id)}/service-parts${query ? `?${query}` : ''}`,
+      { state: withListReturnTo(returnTo) },
     )
   }
 
@@ -395,7 +395,6 @@ export function MaintenanceTypePage() {
                 value={search}
                 onChange={(event) => {
                   setSearch(event.target.value);
-                  setPage(1);
                 }}
                 placeholder="Search maintenance type..."
                 className="pl-9"
@@ -527,7 +526,6 @@ export function MaintenanceTypePage() {
             }
             onPageSizeChange={(nextPageSize) => {
               setPageSize(nextPageSize);
-              setPage(1);
             }}
           />
         </CardContent>

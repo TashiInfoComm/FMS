@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { useEffect, useState } from 'react'
+import { useEffect } from 'react'
 
 import { Card, CardContent } from '@/components/ui/card'
 import { ReportExportActions } from '@/features/reports/components/ReportExportActions'
@@ -20,6 +20,7 @@ import {
 } from '@/shared/components/MobileListCard'
 import { PageHeader } from '@/shared/components/PageHeader'
 import { TablePagination } from '@/shared/components/TablePagination'
+import { useListQueryState } from '@/shared/hooks/useListQueryState'
 
 const REPORT_TABS = [
   { value: 'mto-activity', label: 'MTO Activity' },
@@ -95,10 +96,10 @@ function DeploymentSummaryCards({
 
 export default function EmergencyReports() {
   const commonFilters = useReportCommonFilters()
-  const [activeTab, setActiveTab] = useState<ReportTab>('mto-activity')
-  const [search, setSearch] = useState('')
-  const [page, setPage] = useState(1)
-  const [pageSize, setPageSize] = useState(10)
+  const { search, setSearch, page, setPage, pageSize, setPageSize, getFilter, setFilters } =
+    useListQueryState()
+  const tabParam = getFilter('tab')
+  const activeTab: ReportTab = tabParam === 'deployments' ? 'deployments' : 'mto-activity'
 
   const listQueryKey = [
     'emergency-reports',
@@ -145,19 +146,8 @@ export default function EmergencyReports() {
   const serialBase = activeQuery.data?.serialBase ?? (page - 1) * pageSize
 
   useEffect(() => {
-    setPage(1)
-  }, [
-    search,
-    pageSize,
-    activeTab,
-    commonFilters.fromDate,
-    commonFilters.toDate,
-    commonFilters.agencyId,
-  ])
-
-  useEffect(() => {
     if (page > totalPages) setPage(totalPages)
-  }, [page, totalPages])
+  }, [page, setPage, totalPages])
 
   const handleExport = (format: 'xlsx' | 'pdf') => {
     window.alert(
@@ -193,8 +183,10 @@ export default function EmergencyReports() {
         tabs={REPORT_TABS}
         value={activeTab}
         onValueChange={(next) => {
-          setActiveTab(next)
-          setSearch('')
+          setFilters({
+            tab: { value: next, defaultValue: 'mto-activity' },
+            search: { value: '' },
+          })
         }}
         aria-label="Emergency report types"
       />
@@ -430,7 +422,6 @@ export default function EmergencyReports() {
             onPageChange={(nextPage) => setPage(Math.max(1, Math.min(nextPage, totalPages)))}
             onPageSizeChange={(nextPageSize) => {
               setPageSize(nextPageSize)
-              setPage(1)
             }}
           />
         </CardContent>

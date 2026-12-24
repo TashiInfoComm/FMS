@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Eye } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useParams } from 'react-router-dom'
 
 import { Button } from '@/components/ui/button'
@@ -42,6 +42,7 @@ import {
 } from '@/shared/components/TableRowActionButtons'
 import { TablePagination } from '@/shared/components/TablePagination'
 import { useAccessControl } from '@/shared/hooks/useAccessControl'
+import { useListQueryState } from '@/shared/hooks/useListQueryState'
 import { useRouteCrudPermissions } from '@/shared/hooks/useRouteCrudPermissions'
 import { userHandlesDesignatedVehicles } from '@/shared/lib/designated-mto-access'
 import { showErrorToast, showSuccessToast } from '@/shared/lib/toast'
@@ -150,8 +151,8 @@ export default function ReimbursementClaimDetailPage() {
   const { role } = useAccessControl()
   const user = useUserStore((state) => state.user)
   const reviewerRole = resolveClaimReviewerRole(role)
-  const [page, setPage] = useState(1)
-  const [pageSize, setPageSize] = useState(10)
+  const { page, setPage, pageSize, setPageSize } = useListQueryState()
+  const skipClaimPageResetRef = useRef(true)
   const [decideDialogOpen, setDecideDialogOpen] = useState(false)
   const [decideAction, setDecideAction] = useState<ParkingClaimDecideAction>('APPROVE')
   const [decideSkipNext, setDecideSkipNext] = useState(false)
@@ -360,8 +361,12 @@ export default function ReimbursementClaimDetailPage() {
   }
 
   useEffect(() => {
+    if (skipClaimPageResetRef.current) {
+      skipClaimPageResetRef.current = false
+      return
+    }
     setPage(1)
-  }, [pageSize, resolvedClaimId])
+  }, [resolvedClaimId])
 
   useEffect(() => {
     if (page > totalPages) setPage(totalPages)
@@ -580,7 +585,6 @@ export default function ReimbursementClaimDetailPage() {
             onPageChange={(nextPage) => setPage(Math.max(1, Math.min(nextPage, totalPages)))}
             onPageSizeChange={(nextPageSize) => {
               setPageSize(nextPageSize)
-              setPage(1)
             }}
           />
 

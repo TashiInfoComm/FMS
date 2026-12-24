@@ -2,7 +2,7 @@
  * Workshops for one dzongkhag. Reads `dzongkhagId` from the route and optional `name`
  * from the query string set by DzongkhagListPage.
  */
-import { useMemo, useState } from 'react'
+import { useMemo } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useParams, useSearchParams } from 'react-router-dom'
 
@@ -12,6 +12,7 @@ import { apiGet } from '@/services/apiClient'
 import { BackToListButton } from '@/shared/components/BackToListButton'
 import { PageHeader } from '@/shared/components/PageHeader'
 import { TablePagination } from '@/shared/components/TablePagination'
+import { useListQueryState } from '@/shared/hooks/useListQueryState'
 import { useRouteCrudPermissions } from '@/shared/hooks/useRouteCrudPermissions'
 import { applyPagination } from '@/shared/utils/pagination'
 
@@ -75,9 +76,7 @@ export function DzongkhagWorkshopListPage() {
   const [searchParams] = useSearchParams()
   const dzongkhagName = searchParams.get('name') ?? ''
 
-  const [search, setSearch] = useState('')
-  const [page, setPage] = useState(1)
-  const [pageSize, setPageSize] = useState(10)
+  const { search, setSearch, page, setPage, pageSize, setPageSize } = useListQueryState()
 
   const workshopQuery = useQuery({
     queryKey: ['master-workshops-by-dzongkhag', dzongkhagId, search, page, pageSize],
@@ -124,7 +123,6 @@ export function DzongkhagWorkshopListPage() {
                 value={search}
                 onChange={(event) => {
                   setSearch(event.target.value)
-                  setPage(1)
                 }}
                 placeholder="Search workshop..."
               />
@@ -191,7 +189,6 @@ export function DzongkhagWorkshopListPage() {
             onPageChange={(nextPage) => setPage(Math.max(1, Math.min(nextPage, totalPages)))}
             onPageSizeChange={(nextPageSize) => {
               setPageSize(nextPageSize)
-              setPage(1)
             }}
           />
         </CardContent>

@@ -3,7 +3,7 @@
  * Lists vehicle types for one category via GET `/master/vehicle-types/category/{code}`.
  */
 import { Search } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useParams, useSearchParams } from "react-router-dom";
 
@@ -13,6 +13,7 @@ import { apiGet } from "@/services/apiClient";
 import { BackToListButton } from "@/shared/components/BackToListButton";
 import { PageHeader } from "@/shared/components/PageHeader";
 import { TablePagination } from "@/shared/components/TablePagination";
+import { useListQueryState } from "@/shared/hooks/useListQueryState";
 import { useRouteCrudPermissions } from "@/shared/hooks/useRouteCrudPermissions";
 import { applyPagination } from "@/shared/utils/pagination";
 
@@ -86,9 +87,8 @@ export function VehicleCategoryDetailPage() {
     subMenuNameHint: "Vehicle Category",
   });
 
-  const [search, setSearch] = useState("");
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const { search, setSearch, page, setPage, pageSize, setPageSize } =
+    useListQueryState();
 
   const typesQuery = useQuery({
     queryKey: [
@@ -148,7 +148,6 @@ export function VehicleCategoryDetailPage() {
                 value={search}
                 onChange={(event) => {
                   setSearch(event.target.value);
-                  setPage(1);
                 }}
                 placeholder="Search by vehicle type name..."
                 className="pl-9"
@@ -259,7 +258,6 @@ export function VehicleCategoryDetailPage() {
             }
             onPageSizeChange={(nextPageSize) => {
               setPageSize(nextPageSize);
-              setPage(1);
             }}
           />
         </CardContent>

@@ -53,6 +53,7 @@ import { PageHeader } from '@/shared/components/PageHeader'
 import { SearchableAutocomplete } from '@/shared/components/SearchableAutocomplete'
 import { TablePagination } from '@/shared/components/TablePagination'
 import { useAccessControl } from '@/shared/hooks/useAccessControl'
+import { useListQueryState } from '@/shared/hooks/useListQueryState'
 import { showErrorToast } from '@/shared/lib/toast'
 import { cn } from '@/lib/utils'
 
@@ -176,14 +177,25 @@ export default function TripReports() {
     : REPORT_TABS
 
   const commonFilters = useReportCommonFilters()
-  const [activeTab, setActiveTab] = useState<ReportTab>('summary')
-  const [search, setSearch] = useState('')
-  const [approvalStatus, setApprovalStatus] = useState('')
-  const [tripTypeId, setTripTypeId] = useState('')
-  const [statusFilter, setStatusFilter] = useState('')
-  const [purposeId, setPurposeId] = useState('')
-  const [page, setPage] = useState(1)
-  const [pageSize, setPageSize] = useState(10)
+  const {
+    search,
+    setSearch,
+    page,
+    setPage,
+    pageSize,
+    setPageSize,
+    getFilter,
+    setFilter,
+    setFilters,
+  } = useListQueryState()
+  const tabParam = getFilter('tab')
+  const activeTab: ReportTab = REPORT_TABS.some((tab) => tab.value === tabParam)
+    ? (tabParam as ReportTab)
+    : 'summary'
+  const approvalStatus = getFilter('approval_status')
+  const tripTypeId = getFilter('trip_type_id')
+  const statusFilter = getFilter('status')
+  const purposeId = getFilter('purpose_id')
   const [exportingFormat, setExportingFormat] = useState<TripReportExportFormat | null>(null)
 
   const agenciesQuery = useQuery({
@@ -292,28 +304,13 @@ export default function TripReports() {
   const serialBase = activeListQuery.data?.serialBase ?? (page - 1) * pageSize
 
   useEffect(() => {
-    if (isDriverRole && activeTab !== 'summary') setActiveTab('summary')
-  }, [activeTab, isDriverRole])
-
-  useEffect(() => {
-    setPage(1)
-  }, [
-    search,
-    pageSize,
-    activeTab,
-    approvalStatus,
-    tripTypeId,
-    statusFilter,
-    purposeId,
-    commonFilters.fromDate,
-    commonFilters.toDate,
-    commonFilters.agencyId,
-  ])
+    if (isDriverRole && activeTab !== 'summary') setFilter('tab', 'summary', 'summary')
+  }, [activeTab, isDriverRole, setFilter])
 
   useEffect(() => {
     if (activeTab === 'analysis') return
     if (page > totalPages) setPage(totalPages)
-  }, [activeTab, page, totalPages])
+  }, [activeTab, page, setPage, totalPages])
 
   const handleExport = async (format: TripReportExportFormat) => {
     if (exportingFormat) return
@@ -390,12 +387,14 @@ export default function TripReports() {
           tabs={visibleTabs}
           value={activeTab}
           onValueChange={(next) => {
-            setActiveTab(next)
-            setSearch('')
-            setApprovalStatus('')
-            setTripTypeId('')
-            setStatusFilter('')
-            setPurposeId('')
+            setFilters({
+              tab: { value: next, defaultValue: 'summary' },
+              search: { value: '' },
+              approval_status: { value: '' },
+              trip_type_id: { value: '' },
+              status: { value: '' },
+              purpose_id: { value: '' },
+            })
           }}
           aria-label="Trip report sections"
         />
@@ -446,7 +445,7 @@ export default function TripReports() {
                     <>
                       <SearchableAutocomplete
                         value={tripTypeId || 'all'}
-                        onChange={(value) => setTripTypeId(value === 'all' ? '' : value)}
+                        onChange={(value) => setFilter('trip_type_id', value === 'all' ? '' : value)}
                         options={[
                           { value: 'all', label: 'Type: All', searchText: 'all trip types' },
                           ...(mastersQuery.data?.tripTypes ?? []).map((option) => ({
@@ -463,7 +462,7 @@ export default function TripReports() {
                       />
                       <SearchableAutocomplete
                         value={statusFilter || 'all'}
-                        onChange={(value) => setStatusFilter(value === 'all' ? '' : value)}
+                        onChange={(value) => setFilter('status', value === 'all' ? '' : value)}
                         options={SUMMARY_STATUS_OPTIONS.map((option) => ({
                           value: option.value || 'all',
                           label: option.label,
@@ -476,7 +475,7 @@ export default function TripReports() {
                       />
                       <SearchableAutocomplete
                         value={purposeId || 'all'}
-                        onChange={(value) => setPurposeId(value === 'all' ? '' : value)}
+                        onChange={(value) => setFilter('purpose_id', value === 'all' ? '' : value)}
                         options={[
                           { value: 'all', label: 'Purpose: All', searchText: 'all purposes' },
                           ...(mastersQuery.data?.journeyPurposes ?? []).map((option) => ({
@@ -495,7 +494,7 @@ export default function TripReports() {
                   ) : activeTab === 'approvals' ? (
                     <SearchableAutocomplete
                       value={approvalStatus || 'all'}
-                      onChange={(value) => setApprovalStatus(value === 'all' ? '' : value)}
+                      onChange={(value) => setFilter('approval_status', value === 'all' ? '' : value)}
                       options={APPROVAL_STATUS_OPTIONS.map((option) => ({
                         value: option.value || 'all',
                         label: option.label,
@@ -574,7 +573,6 @@ export default function TripReports() {
               onPageChange={(nextPage) => setPage(Math.max(1, Math.min(nextPage, totalPages)))}
               onPageSizeChange={(nextPageSize) => {
                 setPageSize(nextPageSize)
-                setPage(1)
               }}
             />
           </CardContent>

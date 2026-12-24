@@ -2,7 +2,7 @@
  * Gewogs for one dzongkhag: reads `dzongkhagId` from the route and optional `name` from the query
  * string (set by DzongkhagListPage) for the subtitle; shares the same list/pagination helpers as dzongkhags.
  */
-import { useMemo, useState } from 'react'
+import { useMemo } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useParams, useSearchParams } from 'react-router-dom'
 
@@ -12,6 +12,7 @@ import { apiGet } from '@/services/apiClient'
 import { BackToListButton } from '@/shared/components/BackToListButton'
 import { PageHeader } from '@/shared/components/PageHeader'
 import { TablePagination } from '@/shared/components/TablePagination'
+import { useListQueryState } from '@/shared/hooks/useListQueryState'
 import { useRouteCrudPermissions } from '@/shared/hooks/useRouteCrudPermissions'
 import { applyPagination } from '@/shared/utils/pagination'
 
@@ -70,9 +71,14 @@ export function GewogListPage() {
   // Display-only label from the parent list (not returned again by the gewogs endpoint).
   const dzongkhagName = searchParams.get('name') ?? ''
 
-  const [gewogSearch, setGewogSearch] = useState('')
-  const [gewogPage, setGewogPage] = useState(1)
-  const [gewogPageSize, setGewogPageSize] = useState(10)
+  const {
+    search: gewogSearch,
+    setSearch: setGewogSearch,
+    page: gewogPage,
+    setPage: setGewogPage,
+    pageSize: gewogPageSize,
+    setPageSize: setGewogPageSize,
+  } = useListQueryState()
 
   const gewogQuery = useQuery({
     queryKey: ['master-gewogs-by-dzongkhag', dzongkhagId, gewogSearch, gewogPage, gewogPageSize],
@@ -117,7 +123,6 @@ export function GewogListPage() {
                 value={gewogSearch}
                 onChange={(event) => {
                   setGewogSearch(event.target.value)
-                  setGewogPage(1)
                 }}
                 placeholder="Search gewog..."
               />
@@ -174,7 +179,6 @@ export function GewogListPage() {
             onPageChange={(nextPage) => setGewogPage(Math.max(1, Math.min(nextPage, gewogTotalPages)))}
             onPageSizeChange={(nextPageSize) => {
               setGewogPageSize(nextPageSize)
-              setGewogPage(1)
             }}
           />
         </CardContent>

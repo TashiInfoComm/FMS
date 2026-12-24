@@ -39,6 +39,7 @@ import {
 } from '@/shared/components/TableRowActionButtons'
 import { TablePagination } from '@/shared/components/TablePagination'
 import { useAgencyHierarchyPermissions } from '@/shared/hooks/useAgencyHierarchyPermissions'
+import { useListQueryState, withListReturnTo } from '@/shared/hooks/useListQueryState'
 import type { AgencyHierarchyTab } from '@/shared/lib/agency-sub-menu-id'
 import type { HierarchyNavigationTarget } from '@/features/master/lib/agency-hierarchy-navigation'
 import { applyPagination } from '@/shared/utils/pagination'
@@ -84,9 +85,7 @@ export function AgencyHierarchyCrudSection({
 }: AgencyHierarchyCrudSectionProps) {
   const { canRead, canCreate, canUpdate, canDelete, isResolved } =
     useAgencyHierarchyPermissions(level)
-  const [search, setSearch] = useState('')
-  const [page, setPage] = useState(1)
-  const [pageSize, setPageSize] = useState(10)
+  const { search, setSearch, page, setPage, pageSize, setPageSize, returnTo } = useListQueryState()
   const [dialogOpen, setDialogOpen] = useState(false)
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [editingCode, setEditingCode] = useState<string | null>(null)
@@ -318,7 +317,6 @@ export function AgencyHierarchyCrudSection({
                 value={search}
                 onChange={(event) => {
                   setSearch(event.target.value)
-                  setPage(1)
                 }}
                 placeholder={`Search ${level.toLowerCase()}...`}
                 className="pl-9"
@@ -397,7 +395,12 @@ export function AgencyHierarchyCrudSection({
                               tooltip={drillDown.detailTooltip}
                               onClick={() => {
                                 const target = drillDown.getNavigation(row)
-                                navigate(target.pathname, { state: target.state })
+                                navigate(target.pathname, {
+                                  state: withListReturnTo(
+                                    returnTo,
+                                    (target.state ?? null) as Record<string, unknown> | null,
+                                  ),
+                                })
                               }}
                             />
                           ) : null}
@@ -463,7 +466,12 @@ export function AgencyHierarchyCrudSection({
                         tooltip={drillDown.detailTooltip}
                         onClick={() => {
                           const target = drillDown.getNavigation(row)
-                          navigate(target.pathname, { state: target.state })
+                          navigate(target.pathname, {
+                            state: withListReturnTo(
+                              returnTo,
+                              (target.state ?? null) as Record<string, unknown> | null,
+                            ),
+                          })
                         }}
                       />
                     ) : null}
@@ -493,7 +501,6 @@ export function AgencyHierarchyCrudSection({
             }
             onPageSizeChange={(nextPageSize) => {
               setPageSize(nextPageSize)
-              setPage(1)
             }}
           />
         </CardContent>

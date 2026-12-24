@@ -53,6 +53,7 @@ import {
   rowActionsContainerClassName,
 } from '@/shared/components/TableRowActionButtons'
 import { TablePagination } from '@/shared/components/TablePagination'
+import { useListQueryState } from '@/shared/hooks/useListQueryState'
 import { useRouteCrudPermissions } from '@/shared/hooks/useRouteCrudPermissions'
 import { showErrorToast, showSuccessToast } from '@/shared/lib/toast'
 
@@ -157,9 +158,7 @@ export default function QuotaConfiguration() {
   const profileRecord = asRecord(user)
   const currentUserId = resolveCurrentUserId(profileRecord)
 
-  const [search, setSearch] = useState('')
-  const [page, setPage] = useState(1)
-  const [pageSize, setPageSize] = useState(10)
+  const { search, setSearch, page, setPage, pageSize, setPageSize } = useListQueryState()
   const [dialogOpen, setDialogOpen] = useState(false)
   const [editingId, setEditingId] = useState<string | null>(null)
   const [form, setForm] = useState<QuotaFormValues>(() => emptyFormValues())
@@ -245,10 +244,6 @@ export default function QuotaConfiguration() {
     queryFn: () => fetchFuelQuotasPage(search, page, pageSize, listLookups),
     staleTime: 30_000,
   })
-
-  useEffect(() => {
-    setPage(1)
-  }, [search, pageSize])
 
   const rows = quotasQuery.data?.rows ?? []
   const totalCount = quotasQuery.data?.totalCount ?? rows.length
@@ -418,7 +413,6 @@ export default function QuotaConfiguration() {
             search={search}
             onSearchChange={(next) => {
               setSearch(next)
-              setPage(1)
             }}
             searchPlaceholder="Search by vehicle category"
             searchAriaLabel="Search quota rules"
@@ -538,7 +532,6 @@ export default function QuotaConfiguration() {
             }
             onPageSizeChange={(nextPageSize) => {
               setPageSize(nextPageSize)
-              setPage(1)
             }}
           />
         </CardContent>

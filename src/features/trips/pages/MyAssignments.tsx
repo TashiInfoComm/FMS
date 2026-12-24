@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
 
 import { Card, CardContent } from '@/components/ui/card'
@@ -20,6 +20,7 @@ import {
   rowActionsContainerClassName,
 } from '@/shared/components/TableRowActionButtons'
 import { TablePagination } from '@/shared/components/TablePagination'
+import { useListQueryState, withListReturnTo } from '@/shared/hooks/useListQueryState'
 import { useRouteCrudPermissions } from '@/shared/hooks/useRouteCrudPermissions'
 
 const TABLE_COLUMN_COUNT = 8
@@ -27,9 +28,8 @@ const TABLE_COLUMN_COUNT = 8
 export default function MyAssignments() {
   const navigate = useNavigate()
   const crud = useRouteCrudPermissions('/trip/my-assignments')
-  const [search, setSearch] = useState('')
-  const [page, setPage] = useState(1)
-  const [pageSize, setPageSize] = useState(10)
+  const { search, setSearch, page, setPage, pageSize, setPageSize, returnTo } =
+    useListQueryState()
 
   const listQuery = useQuery({
     queryKey: ['trips', 'driver-assignments', search, page, pageSize],
@@ -47,16 +47,12 @@ export default function MyAssignments() {
     Math.max(1, Math.ceil(totalCount / Math.max(1, effectivePageSize)))
 
   useEffect(() => {
-    setPage(1)
-  }, [search, pageSize])
-
-  useEffect(() => {
     if (page > totalPages) setPage(totalPages)
   }, [page, totalPages])
 
   const openStatusUpdate = (row: (typeof rows)[number]) => {
     navigate(`/trip/my-assignments/${encodeURIComponent(row.id)}`, {
-      state: { hasFeedback: row.hasFeedback === true },
+      state: withListReturnTo(returnTo, { hasFeedback: row.hasFeedback === true }),
     })
   }
 
@@ -73,7 +69,6 @@ export default function MyAssignments() {
             search={search}
             onSearchChange={(next) => {
               setSearch(next)
-              setPage(1)
             }}
             searchPlaceholder="Search request ID, applicant, destination, status…"
             searchAriaLabel="Search assignments"
@@ -278,7 +273,6 @@ export default function MyAssignments() {
             }
             onPageSizeChange={(nextPageSize) => {
               setPageSize(nextPageSize)
-              setPage(1)
             }}
           />
         </CardContent>

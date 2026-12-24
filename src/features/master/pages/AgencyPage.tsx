@@ -50,6 +50,7 @@ import {
 } from '@/shared/components/TableRowActionButtons'
 import { TablePagination } from '@/shared/components/TablePagination'
 import { useAgencyHierarchyPermissions } from '@/shared/hooks/useAgencyHierarchyPermissions'
+import { useListQueryState, withListReturnTo } from '@/shared/hooks/useListQueryState'
 import { applyPagination } from '@/shared/utils/pagination'
 import { cn } from '@/lib/utils'
 import { showErrorToast, showSuccessToast } from '@/shared/lib/toast'
@@ -66,9 +67,7 @@ export function AgencyPage() {
   const navigate = useNavigate()
   const { canRead, canCreate, canUpdate, canDelete, isResolved } =
     useAgencyHierarchyPermissions('Agency')
-  const [search, setSearch] = useState('')
-  const [page, setPage] = useState(1)
-  const [pageSize, setPageSize] = useState(10)
+  const { search, setSearch, page, setPage, pageSize, setPageSize, returnTo } = useListQueryState()
   const [dialogOpen, setDialogOpen] = useState(false)
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [editingCode, setEditingCode] = useState<string | null>(null)
@@ -353,7 +352,9 @@ export function AgencyPage() {
     if (!canRead) return
     const target = buildDepartmentNavigationTarget(row)
     if (!target.pathname) return
-    navigate(target.pathname, { state: target.state })
+    navigate(target.pathname, {
+      state: withListReturnTo(returnTo, (target.state ?? null) as Record<string, unknown> | null),
+    })
   }
 
   const isSubmitting = createMutation.isPending || updateMutation.isPending
@@ -441,7 +442,6 @@ export function AgencyPage() {
                 value={search}
                 onChange={(event) => {
                   setSearch(event.target.value)
-                  setPage(1)
                 }}
                 placeholder="Search agency..."
                 className="pl-9"
@@ -548,7 +548,6 @@ export function AgencyPage() {
             }
             onPageSizeChange={(nextPageSize) => {
               setPageSize(nextPageSize)
-              setPage(1)
             }}
           />
         </CardContent>

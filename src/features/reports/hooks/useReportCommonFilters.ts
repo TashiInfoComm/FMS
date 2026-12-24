@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
+import { useSearchParams } from 'react-router-dom'
 
 import {
   canShowAgencyFilter,
-  EMPTY_REPORT_COMMON_FILTERS,
   EMPTY_REPORT_ORG_FILTER,
   hasReportOrgFilter,
   resolveReportOrgFilterAgencyId,
@@ -31,8 +31,37 @@ type UseReportCommonFiltersResult = {
   params: ReportCommonFilterParams
 }
 
+function readOrgFromParams(searchParams: URLSearchParams): ReportOrgFilterValues {
+  return {
+    agencyId: searchParams.get('agency_id') ?? '',
+    agencyCode: searchParams.get('agency_code') ?? '',
+    departmentId: searchParams.get('department_id') ?? '',
+    departmentCode: searchParams.get('department_code') ?? '',
+    divisionId: searchParams.get('division_id') ?? '',
+    divisionCode: searchParams.get('division_code') ?? '',
+    subDivisionId: searchParams.get('sub_division_id') ?? '',
+  }
+}
+
+function writeOptionalParam(params: URLSearchParams, key: string, value: string) {
+  const trimmed = value.trim()
+  if (trimmed) params.set(key, trimmed)
+  else params.delete(key)
+}
+
+function writeOrgParams(params: URLSearchParams, org: ReportOrgFilterValues) {
+  writeOptionalParam(params, 'agency_id', org.agencyId)
+  writeOptionalParam(params, 'agency_code', org.agencyCode)
+  writeOptionalParam(params, 'department_id', org.departmentId)
+  writeOptionalParam(params, 'department_code', org.departmentCode)
+  writeOptionalParam(params, 'division_id', org.divisionId)
+  writeOptionalParam(params, 'division_code', org.divisionCode)
+  writeOptionalParam(params, 'sub_division_id', org.subDivisionId)
+}
+
 /**
  * Shared From / To / organogram filter state for every report page.
+ * Values live in the URL so refresh and Back restore the same filters.
  * Agency hierarchy is only exposed for Highest admin (and super-admin); MTO never receives `agency_id`.
  */
 export function useReportCommonFilters(
@@ -40,23 +69,57 @@ export function useReportCommonFilters(
 ): UseReportCommonFiltersResult {
   const { role } = useAccessControl()
   const showAgencyFilter = canShowAgencyFilter(role)
+  const [searchParams, setSearchParams] = useSearchParams()
+  const pendingParamsRef = useRef<string | null>(null)
 
-  const [values, setValuesState] = useState<ReportCommonFilterValues>(() => ({
-    ...EMPTY_REPORT_COMMON_FILTERS,
-    ...initial,
-    org: { ...EMPTY_REPORT_ORG_FILTER, ...initial?.org },
-  }))
+  useEffect(() => {
+    pendingParamsRef.current = null
+  }, [searchParams])
+
+  const values = useMemo<ReportCommonFilterValues>(
+    () => ({
+      fromDate: searchParams.get('from_date') ?? initial?.fromDate ?? '',
+      toDate: searchParams.get('to_date') ?? initial?.toDate ?? '',
+      org: {
+        ...EMPTY_REPORT_ORG_FILTER,
+        ...initial?.org,
+        ...readOrgFromParams(searchParams),
+      },
+    }),
+    [initial?.fromDate, initial?.org, initial?.toDate, searchParams],
+  )
 
   const agencyId = useMemo(
     () => resolveReportOrgFilterAgencyId(values.org),
     [values.org],
   )
 
+  const patchParams = (mutate: (params: URLSearchParams) => void) => {
+    setSearchParams(
+      (prev) => {
+        const base =
+          pendingParamsRef.current != null
+            ? new URLSearchParams(pendingParamsRef.current)
+            : prev
+        const next = new URLSearchParams(base)
+        mutate(next)
+        next.delete('page')
+        pendingParamsRef.current = next.toString()
+        return next
+      },
+      { replace: true },
+    )
+  }
+
   // Clear organogram when the active role can no longer filter by it (e.g. role switcher).
   useEffect(() => {
     if (!showAgencyFilter && hasReportOrgFilter(values.org)) {
-      setValuesState((prev) => ({ ...prev, org: { ...EMPTY_REPORT_ORG_FILTER } }))
+      patchParams((params) => {
+        writeOrgParams(params, EMPTY_REPORT_ORG_FILTER)
+      })
     }
+    // patchParams is recreated each render; values.org is the trigger.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [showAgencyFilter, values.org])
 
   const params = useMemo(
@@ -73,20 +136,30 @@ export function useReportCommonFilters(
     toDate: values.toDate,
     org: values.org,
     agencyId,
-    setFromDate: (fromDate) => setValuesState((prev) => ({ ...prev, fromDate })),
-    setToDate: (toDate) => setValuesState((prev) => ({ ...prev, toDate })),
-    setOrg: (next) =>
-      setValuesState((prev) => ({
-        ...prev,
-        org: { ...prev.org, ...next },
-      })),
+    setFromDate: (fromDate) =>
+      patchParams((next) => {
+        writeOptionalParam(next, 'from_date', fromDate)
+      }),
+    setToDate: (toDate) =>
+      patchParams((next) => {
+        writeOptionalParam(next, 'to_date', toDate)
+      }),
+    setOrg: (nextOrg) =>
+      patchParams((next) => {
+        writeOrgParams(next, { ...values.org, ...nextOrg })
+      }),
     setValues: (next) =>
-      setValuesState((prev) => ({
-        ...prev,
-        ...next,
-        org: next.org ? { ...prev.org, ...next.org } : prev.org,
-      })),
-    reset: () => setValuesState({ ...EMPTY_REPORT_COMMON_FILTERS }),
+      patchParams((params) => {
+        if (next.fromDate !== undefined) writeOptionalParam(params, 'from_date', next.fromDate)
+        if (next.toDate !== undefined) writeOptionalParam(params, 'to_date', next.toDate)
+        if (next.org) writeOrgParams(params, { ...values.org, ...next.org })
+      }),
+    reset: () =>
+      patchParams((params) => {
+        params.delete('from_date')
+        params.delete('to_date')
+        writeOrgParams(params, EMPTY_REPORT_ORG_FILTER)
+      }),
     showAgencyFilter,
     params,
   }

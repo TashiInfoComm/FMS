@@ -6,7 +6,7 @@ import {
   Zap,
   type LucideIcon,
 } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo } from 'react'
 
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent } from '@/components/ui/card'
@@ -36,6 +36,7 @@ import {
 import { PageHeader } from '@/shared/components/PageHeader'
 import { SearchableAutocomplete } from '@/shared/components/SearchableAutocomplete'
 import { TablePagination } from '@/shared/components/TablePagination'
+import { useListQueryState } from '@/shared/hooks/useListQueryState'
 
 const REPORT_COLUMNS = [
   'Work Order',
@@ -117,11 +118,10 @@ function buildSummaryStatItems(
 
 export default function MaintenanceReports() {
   const commonFilters = useReportCommonFilters()
-  const [search, setSearch] = useState('')
-  const [typeFilter, setTypeFilter] = useState('')
-  const [statusFilter, setStatusFilter] = useState('')
-  const [page, setPage] = useState(1)
-  const [pageSize, setPageSize] = useState(10)
+  const { search, setSearch, page, setPage, pageSize, setPageSize, getFilter, setFilter } =
+    useListQueryState()
+  const typeFilter = getFilter('type')
+  const statusFilter = getFilter('status')
 
   const typesQuery = useQuery({
     queryKey: ['maintenance-report-types'],
@@ -199,20 +199,8 @@ export default function MaintenanceReports() {
   )
 
   useEffect(() => {
-    setPage(1)
-  }, [
-    search,
-    typeFilter,
-    statusFilter,
-    pageSize,
-    commonFilters.fromDate,
-    commonFilters.toDate,
-    commonFilters.agencyId,
-  ])
-
-  useEffect(() => {
     if (page > totalPages) setPage(totalPages)
-  }, [page, totalPages])
+  }, [page, setPage, totalPages])
 
   const handleExport = (format: 'xlsx' | 'pdf') => {
     window.alert(
@@ -287,7 +275,7 @@ export default function MaintenanceReports() {
                 <>
                   <SearchableAutocomplete
                     value={typeFilter || 'all'}
-                    onChange={(value) => setTypeFilter(value === 'all' ? '' : value)}
+                    onChange={(value) => setFilter('type', value === 'all' ? '' : value)}
                     options={typeOptions}
                     loading={typesQuery.isLoading}
                     placeholder="Type: All"
@@ -297,7 +285,7 @@ export default function MaintenanceReports() {
                   />
                   <SearchableAutocomplete
                     value={statusFilter || 'all'}
-                    onChange={(value) => setStatusFilter(value === 'all' ? '' : value)}
+                    onChange={(value) => setFilter('status', value === 'all' ? '' : value)}
                     options={statusOptions}
                     placeholder="Status: All"
                     searchPlaceholder="Search status…"
@@ -433,7 +421,6 @@ export default function MaintenanceReports() {
             onPageChange={(nextPage) => setPage(Math.max(1, Math.min(nextPage, totalPages)))}
             onPageSizeChange={(nextPageSize) => {
               setPageSize(nextPageSize)
-              setPage(1)
             }}
           />
         </CardContent>

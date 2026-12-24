@@ -92,10 +92,6 @@ function pickAssignedDriverRecord(record: ApiRecord): ApiRecord | null {
   ])
 }
 
-function pickDriverBlock(record: ApiRecord): ApiRecord {
-  return pickAssignedDriverRecord(record) ?? record
-}
-
 function pickAssignedDriverId(record: ApiRecord): string {
   const explicit = pickScalar(record, ['assigned_driver_id', 'assignedDriverId'])
   if (explicit) return explicit
@@ -172,9 +168,32 @@ function pickVehicleModel(record: ApiRecord): string {
 }
 
 function pickDriverName(record: ApiRecord): string {
-  const driver = pickDriverBlock(record)
+  const assignedName = pickScalar(record, [
+    'assigned_driver_name',
+    'assignedDriverName',
+  ])
+  if (assignedName) return assignedName
+
+  if (typeof record.assigned_driver === 'string' && record.assigned_driver.trim()) {
+    return record.assigned_driver.trim()
+  }
+  if (typeof record.assignedDriver === 'string' && record.assignedDriver.trim()) {
+    return record.assignedDriver.trim()
+  }
+
+  const driver = pickAssignedDriverRecord(record)
   return (
-    pickScalar(driver, ['name', 'full_name', 'fullName', 'driver_name', 'driverName']) ||
+    (driver
+      ? pickScalar(driver, [
+          'name',
+          'full_name',
+          'fullName',
+          'driver_name',
+          'driverName',
+          'assigned_driver_name',
+          'assignedDriverName',
+        ])
+      : '') ||
     pickScalar(record, ['driver_name', 'driverName', 'initiated_by_name', 'initiatedByName']) ||
     '—'
   )
@@ -292,6 +311,43 @@ function mapProblemReport(record: ApiRecord, index: number): WorkOrderProblemRep
   }
 }
 
+function mapWorkshopDetails(record: ApiRecord): {
+  workshopName: string
+  workshopEmail: string
+  workshopContactNumber: string
+} {
+  const nested = pickNestedRecord(record, [
+    'workshop',
+    'workshop_detail',
+    'workshopDetail',
+  ])
+  const workshopName =
+    pickScalar(record, ['workshop_name', 'workshopName']) ||
+    (nested ? pickScalar(nested, ['name', 'workshop', 'workshop_name', 'workshopName']) : '')
+  const workshopEmail =
+    pickScalar(record, [
+      'workshop_owner_email',
+      'workshopOwnerEmail',
+      'workshop_email',
+      'workshopEmail',
+    ]) ||
+    (nested
+      ? pickScalar(nested, ['email', 'workshop_owner_email', 'owner_email', 'workshopEmail'])
+      : '')
+  const workshopContactNumber =
+    pickScalar(record, [
+      'workshop_contact_number',
+      'workshopContactNumber',
+      'workshop_phone',
+      'workshopPhone',
+    ]) ||
+    (nested
+      ? pickScalar(nested, ['contact_number', 'contactNumber', 'phone', 'mobile'])
+      : '')
+
+  return { workshopName, workshopEmail, workshopContactNumber }
+}
+
 function mapProblemReports(record: ApiRecord): WorkOrderProblemReport[] {
   const candidates = [record.problem_reports, record.problemReports, record.problems]
   for (const candidate of candidates) {
@@ -342,7 +398,13 @@ function mapServiceRecord(value: unknown): WorkOrderServiceRecord | undefined {
     laborHoursRaw === null || laborHoursRaw === undefined || laborHoursRaw === ''
       ? undefined
       : toNumber(laborHoursRaw, Number.NaN)
-  const invoiceUrl = pickScalar(record, ['invoice_url', 'invoiceUrl']) || undefined
+  const invoiceUrl =
+    pickScalar(record, [
+      'invoice_download_url',
+      'invoiceDownloadUrl',
+      'invoice_url',
+      'invoiceUrl',
+    ]) || undefined
 
   return {
     id,
@@ -454,6 +516,7 @@ export function mapWorkOrderDetail(record: ApiRecord): WorkOrderDetail | null {
   const problemReports = mapProblemReports(record)
   const firstReport = problemReports[0]
   const vehicleModel = pickVehicleModel(record)
+  const workshopDetails = mapWorkshopDetails(record)
 
   return {
     ...listRow,
@@ -487,6 +550,7 @@ export function mapWorkOrderDetail(record: ApiRecord): WorkOrderDetail | null {
         }
       : mapProofFile(record),
     problemReports,
+    ...workshopDetails,
     lineItems,
     estimatedCost: pickEstimatedCost(record),
     reEscalationPending: pickBoolean(record, [
@@ -733,10 +797,14 @@ function mapVehicleDetailToAssignedOption(
 }
 
 /** Secretariat vehicles for an MTO who handles designated vehicles. */
+const SECRETARIAT_WORK_ORDER_ENERGY_SOURCE = 'FUEL,HYBRID'
+
 export async function fetchSecretariatWorkOrderVehicles(): Promise<
   DriverAssignedVehicleOption[]
 > {
-  const options = await fetchDesignatedOfficialVehicleOptions()
+  const options = await fetchDesignatedOfficialVehicleOptions({
+    energySource: SECRETARIAT_WORK_ORDER_ENERGY_SOURCE,
+  })
   return options.map((option) => ({
     value: option.value,
     label: option.label,
@@ -777,30 +845,47 @@ export type SubmitWorkOrderProblem = {
   category_name: string
 }
 
+export type SubmitWorkOrderServicePart = {
+  name: string
+  quantity: number
+  unit_price?: number
+  notes?: string
+}
+
+export type SubmitWorkOrderWorkshop =
+  | { workshop_id: string }
+  | { workshop_name: string; workshop_owner_email: string }
+
 export type SubmitWorkOrderInput = {
   vehicleId: string
   maintenanceTypeId: string
-  problems: SubmitWorkOrderProblem[]
-  proofFiles: Array<{ file: File; problemIndex: number }>
+  servicesAndParts: SubmitWorkOrderServicePart[]
+  problems?: SubmitWorkOrderProblem[]
+  proofFiles?: Array<{ file: File; problemIndex: number }>
+  workshop?: SubmitWorkOrderWorkshop
 }
 
 function buildWorkOrderSubmitFormData(input: SubmitWorkOrderInput): FormData {
   const form = new FormData()
-  form.append(
-    'data',
-    JSON.stringify({
-      vehicle_id: input.vehicleId,
-      maintenance_type_id: input.maintenanceTypeId,
-      problems: input.problems,
-    }),
-  )
-
-  const fileProblemIndices: number[] = []
-  for (const { file, problemIndex } of input.proofFiles) {
-    form.append('files', file, file.name)
-    fileProblemIndices.push(problemIndex)
+  const data: Record<string, unknown> = {
+    vehicle_id: input.vehicleId,
+    maintenance_type_id: input.maintenanceTypeId,
+    services_and_parts: input.servicesAndParts,
   }
-  form.append('file_problem_indices', JSON.stringify(fileProblemIndices))
+  if (input.problems?.length) data.problems = input.problems
+  if (input.workshop) Object.assign(data, input.workshop)
+
+  form.append('data', JSON.stringify(data))
+
+  const proofFiles = input.proofFiles ?? []
+  if (proofFiles.length > 0) {
+    const fileProblemIndices: number[] = []
+    for (const { file, problemIndex } of proofFiles) {
+      form.append('files', file, file.name)
+      fileProblemIndices.push(problemIndex)
+    }
+    form.append('file_problem_indices', JSON.stringify(fileProblemIndices))
+  }
 
   return form
 }
@@ -829,7 +914,7 @@ export async function assignWorkOrderDriver(
 export async function submitWorkOrder(input: SubmitWorkOrderInput): Promise<unknown> {
   if (!input.vehicleId.trim()) throw new Error('Vehicle is required')
   if (!input.maintenanceTypeId.trim()) throw new Error('Maintenance type is required')
-  if (!input.problems.length) throw new Error('At least one problem is required')
+  if (!input.servicesAndParts.length) throw new Error('At least one service or part is required')
 
   return apiClient<unknown>('/maintenance/work-orders/submit', {
     method: 'POST',
@@ -841,7 +926,7 @@ export type UpdateWorkOrderServicePartItem = {
   name: string
   unit_price: number
   quantity: number
-  notes: string
+  notes?: string
 }
 
 export type ApproveWorkOrderInput = {
@@ -849,6 +934,9 @@ export type ApproveWorkOrderInput = {
   services_and_parts: UpdateWorkOrderServicePartItem[]
   /** Omit `notes` when the approve call only accepts name, quantity, and unit price. */
   omitNotes?: boolean
+  workshop_id?: string
+  workshop_name?: string
+  workshop_owner_email?: string
 }
 
 export type RejectWorkOrderInput = {
@@ -903,19 +991,34 @@ export async function approveWorkOrder(
   if (!input.remarks.trim()) throw new Error('Remarks are required')
   if (!input.services_and_parts.length) throw new Error('At least one service/part item is required')
 
+  const workshopId = input.workshop_id?.trim() ?? ''
+  const workshopName = input.workshop_name?.trim() ?? ''
+  const workshopOwnerEmail = input.workshop_owner_email?.trim() ?? ''
+
   return apiClient<unknown>(
     `/maintenance/work-orders/${encodeURIComponent(trimmedId)}/approve`,
     {
       method: 'POST',
       body: JSON.stringify({
         remarks: input.remarks.trim(),
-        services_and_parts: input.omitNotes
-          ? input.services_and_parts.map(({ name, quantity, unit_price }) => ({
-              name,
-              quantity,
-              unit_price,
-            }))
-          : input.services_and_parts,
+        services_and_parts: input.services_and_parts.map((item) => {
+          const payload: {
+            name: string
+            quantity: number
+            unit_price: number
+            notes?: string
+          } = {
+            name: item.name,
+            quantity: item.quantity,
+            unit_price: item.unit_price,
+          }
+          const notes = item.notes?.trim() ?? ''
+          if (!input.omitNotes && notes) payload.notes = notes
+          return payload
+        }),
+        ...(workshopId ? { workshop_id: workshopId } : {}),
+        ...(workshopName ? { workshop_name: workshopName } : {}),
+        ...(workshopOwnerEmail ? { workshop_owner_email: workshopOwnerEmail } : {}),
       }),
       headers: {
         'Content-Type': 'application/json',
@@ -958,7 +1061,23 @@ export async function updateWorkOrderServicesAndParts(
     `/maintenance/work-orders/${encodeURIComponent(trimmedId)}/update-services-and-parts`,
     {
       method: 'POST',
-      body: JSON.stringify({ new_items: items }),
+      body: JSON.stringify({
+        new_items: items.map((item) => {
+          const payload: {
+            name: string
+            unit_price: number
+            quantity: number
+            notes?: string
+          } = {
+            name: item.name.trim(),
+            unit_price: item.unit_price,
+            quantity: 1,
+          }
+          const notes = item.notes?.trim() ?? ''
+          if (notes) payload.notes = notes
+          return payload
+        }),
+      }),
       headers: {
         'Content-Type': 'application/json',
       },
@@ -970,10 +1089,14 @@ export type CompleteWorkOrderInput = {
   final_odometer_km: number
 }
 
+export type VerifyWorkOrderForwardTo = 'FINANCE_OFFICER' | 'ACCOUNTANT'
+
 export type VerifyWorkOrderInput = {
   invoice_number: string
   invoice_date: string
+  invoice_amount?: number
   remarks?: string
+  forward_to: VerifyWorkOrderForwardTo
   invoice_file?: File | null
 }
 
@@ -981,8 +1104,12 @@ function buildVerifyWorkOrderFormData(input: VerifyWorkOrderInput): FormData {
   const form = new FormData()
   form.append('invoice_number', input.invoice_number.trim())
   form.append('invoice_date', input.invoice_date.trim())
+  if (input.invoice_amount != null && Number.isFinite(input.invoice_amount)) {
+    form.append('invoice_amount', String(input.invoice_amount))
+  }
   const remarks = input.remarks?.trim()
   if (remarks) form.append('remarks', remarks)
+  form.append('forward_to', input.forward_to)
   if (input.invoice_file) {
     form.append('invoice_file', input.invoice_file, input.invoice_file.name)
   }
@@ -1082,10 +1209,12 @@ export async function financeVerifyWorkOrder(
 /** `POST /maintenance/work-orders/{id}/mark-paid` */
 export async function markWorkOrderPaid(
   workOrderId: string,
-  input: { remarks: string },
+  input: { remarks: string; payment_instruction_no: string },
 ): Promise<unknown> {
   const trimmedId = workOrderId.trim()
   if (!trimmedId) throw new Error('Work order id is required')
+  const paymentInstructionNo = input.payment_instruction_no.trim()
+  if (!paymentInstructionNo) throw new Error('Payment instruction number is required')
 
   return apiClient<unknown>(
     `/maintenance/work-orders/${encodeURIComponent(trimmedId)}/mark-paid`,
@@ -1093,6 +1222,7 @@ export async function markWorkOrderPaid(
       method: 'POST',
       body: JSON.stringify({
         remarks: input.remarks.trim(),
+        payment_instruction_no: paymentInstructionNo,
       }),
       headers: {
         'Content-Type': 'application/json',
@@ -1109,6 +1239,9 @@ export async function verifyWorkOrder(
   if (!trimmedId) throw new Error('Work order id is required')
   if (!input.invoice_number.trim()) throw new Error('Invoice number is required')
   if (!input.invoice_date.trim()) throw new Error('Invoice date is required')
+  if (input.forward_to !== 'FINANCE_OFFICER' && input.forward_to !== 'ACCOUNTANT') {
+    throw new Error('Forward to is required')
+  }
 
   return apiClient<unknown>(
     `/maintenance/work-orders/${encodeURIComponent(trimmedId)}/verify`,

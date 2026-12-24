@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Plus, Trash2 } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
@@ -23,6 +23,7 @@ import {
 } from '@/features/inter-agency-vehicle-loan/lib/loan-requisition-ui'
 import { BackToListButton } from '@/shared/components/BackToListButton'
 import { PageHeader } from '@/shared/components/PageHeader'
+import { resolveListReturnTo } from '@/shared/hooks/useListQueryState'
 import { useRouteCrudPermissions } from '@/shared/hooks/useRouteCrudPermissions'
 import { showErrorToast, showSuccessToast } from '@/shared/lib/toast'
 import { cn } from '@/lib/utils'
@@ -77,6 +78,7 @@ function mapRequirementToRow(
 
 function CreateNewRequisition() {
   const navigate = useNavigate()
+  const location = useLocation()
   const queryClient = useQueryClient()
   const { loanId } = useParams<{ loanId?: string }>()
   const isEditMode = Boolean(loanId?.trim())
@@ -491,7 +493,7 @@ function CreateNewRequisition() {
 
           <div className="flex flex-wrap justify-end gap-3 border-t border-[var(--fms-strokes)] pt-4">
             <Button variant="outline" asChild>
-              <Link to="/vehicle-loan/requisition">Cancel</Link>
+              <Link to={resolveListReturnTo(location.state, '/vehicle-loan/requisition')}>Cancel</Link>
             </Button>
             <Button
               type="button"

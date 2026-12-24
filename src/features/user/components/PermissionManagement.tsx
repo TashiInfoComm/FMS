@@ -3,7 +3,7 @@
  * `GET /admin/permissions/actions`), supports create/edit/delete when the API returns record shapes and CRUD flags allow.
  */
 import {  Search } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { useQuery,  } from "@tanstack/react-query";
 
 import { Card, CardContent } from "@/components/ui/card";
@@ -12,6 +12,7 @@ import { Input } from "@/components/ui/input";
 import { apiGet} from "@/services/apiClient";
 import { PageHeader } from "@/shared/components/PageHeader";
 import { TablePagination } from "@/shared/components/TablePagination";
+import { useListQueryState } from "@/shared/hooks/useListQueryState";
 import { useRouteCrudPermissions } from "@/shared/hooks/useRouteCrudPermissions";
 import { applyPagination } from "@/shared/utils/pagination";
 
@@ -116,9 +117,8 @@ const PERMISSION_PAGE_ROUTE = "/admin/permissions";
 
 /** Fetches `/admin/permissions` or interprets `/admin/permissions/actions`; handles mutations and dialogs. */
 export function PermissionManagement() {
-  const [search, setSearch] = useState("");
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const { search, setSearch, page, setPage, pageSize, setPageSize } =
+    useListQueryState();
 
   const listQuery = useQuery({
     queryKey: ["admin-permissions-actions", search, page, pageSize],
@@ -202,7 +202,6 @@ export function PermissionManagement() {
                 value={search}
                 onChange={(event) => {
                   setSearch(event.target.value);
-                  setPage(1);
                 }}
                 placeholder={"Search actions..."}
                 className="pl-9"
@@ -332,7 +331,6 @@ export function PermissionManagement() {
             }
             onPageSizeChange={(nextPageSize) => {
               setPageSize(nextPageSize);
-              setPage(1);
             }}
           />
         </CardContent>

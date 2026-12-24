@@ -1,7 +1,7 @@
 // Routes: `/vehicle/add` (POST `/vehicles`), `/vehicle/list/:vehicleId/edit` (PUT `/vehicles/{vehicle_id}`).
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Search } from 'lucide-react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { useEffect, useMemo, useRef, useState } from 'react'
 
 import { Button } from '@/components/ui/button'
@@ -38,6 +38,7 @@ import {
 } from '@/features/vehicles/lib/vehicle-form-schema'
 import { BackToListButton } from '@/shared/components/BackToListButton'
 import { PageHeader } from '@/shared/components/PageHeader'
+import { resolveListReturnTo } from '@/shared/hooks/useListQueryState'
 import { useRouteCrudPermissions } from '@/shared/hooks/useRouteCrudPermissions'
 import { showErrorToast, showSuccessToast } from '@/shared/lib/toast'
 
@@ -280,6 +281,7 @@ function VehicleFormSkeleton() {
 export function VehicleFormPage() {
   const { vehicleId } = useParams<{ vehicleId: string }>()
   const navigate = useNavigate()
+  const location = useLocation()
   const queryClient = useQueryClient()
   const crud = useRouteCrudPermissions('/vehicle/list')
   const isEdit = Boolean(vehicleId?.trim())
@@ -637,7 +639,7 @@ export function VehicleFormPage() {
 
           <div className="flex flex-wrap items-center gap-3">
             <Button variant="destructive" asChild>
-              <Link to="/vehicle/list">Close</Link>
+              <Link to={resolveListReturnTo(location.state, '/vehicle/list')}>Close</Link>
             </Button>
             <Button type="button" onClick={onSave} disabled={!canSubmit || saveMutation.isPending}>
               {saveMutation.isPending ? 'Saving…' : isEdit ? 'Save changes' : 'Save vehicle'}

@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 
 import { Card, CardContent } from "@/components/ui/card";
@@ -26,6 +26,7 @@ import {
   rowActionsContainerClassName,
 } from "@/shared/components/TableRowActionButtons";
 import { TablePagination } from "@/shared/components/TablePagination";
+import { useListQueryState, withListReturnTo } from "@/shared/hooks/useListQueryState";
 import { useRouteCrudPermissions } from "@/shared/hooks/useRouteCrudPermissions";
 import { cn } from "@/lib/utils";
 
@@ -75,9 +76,8 @@ const EMPTY_TRIP_REQUESTS_SUMMARY: TripRequestsSummary = {
 export default function TripRequest() {
   const navigate = useNavigate();
   const crud = useRouteCrudPermissions("/trip/request");
-  const [search, setSearch] = useState("");
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const { search, setSearch, page, setPage, pageSize, setPageSize, returnTo } =
+    useListQueryState();
 
   const listQuery = useQuery({
     queryKey: ["trips", "requests", search, page, pageSize],
@@ -107,16 +107,12 @@ export default function TripRequest() {
   const serialBase = listQuery.data?.serialBase ?? (page - 1) * pageSize;
 
   useEffect(() => {
-    setPage(1);
-  }, [search, pageSize]);
-
-  useEffect(() => {
     if (page > totalPages) setPage(totalPages);
   }, [page, totalPages]);
 
   const openDetail = (row: (typeof rows)[number]) => {
     navigate(`/trip/request/${encodeURIComponent(row.id)}`, {
-      state: { hasFeedback: row.hasFeedback },
+      state: withListReturnTo(returnTo, { hasFeedback: row.hasFeedback }),
     });
   };
 
@@ -148,7 +144,6 @@ export default function TripRequest() {
             search={search}
             onSearchChange={(next) => {
               setSearch(next);
-              setPage(1);
             }}
             searchPlaceholder="Search trip"
             searchAriaLabel="Search trip requests"
@@ -364,7 +359,6 @@ export default function TripRequest() {
             }
             onPageSizeChange={(nextPageSize) => {
               setPageSize(nextPageSize);
-              setPage(1);
             }}
           />
         </CardContent>

@@ -25,6 +25,7 @@ import {
   rowActionsContainerClassName,
 } from '@/shared/components/TableRowActionButtons'
 import { TablePagination } from '@/shared/components/TablePagination'
+import { useListQueryState } from '@/shared/hooks/useListQueryState'
 import { useRouteCrudPermissions } from '@/shared/hooks/useRouteCrudPermissions'
 import { showErrorToast, showSuccessToast } from '@/shared/lib/toast'
 import { applyPagination } from '@/shared/utils/pagination'
@@ -36,6 +37,7 @@ type FormValues = {
   name: string
   description: string
   relatedId: string
+  extras: Record<string, string>
 }
 
 type MasterRow = {
@@ -45,12 +47,23 @@ type MasterRow = {
   description: string
   relatedId: string
   relatedName: string
+  extras: Record<string, string>
   active: boolean
 }
 
 export type RelatedMasterOption = {
   value: string
   label: string
+}
+
+export type RelatedMasterExtraField = {
+  name: string
+  label: string
+  payloadKey: string
+  required?: boolean
+  inputType?: 'text' | 'email' | 'tel'
+  placeholder?: string
+  column?: boolean
 }
 
 export type RelatedMasterCrudConfig = {
@@ -67,6 +80,7 @@ export type RelatedMasterCrudConfig = {
   relatedField: string
   relatedObjectKeys: string[]
   relatedIdKeys: string[]
+  extraFields?: RelatedMasterExtraField[]
   fetchOptions: () => Promise<RelatedMasterOption[]>
 }
 
@@ -122,11 +136,53 @@ function readActive(record: ApiRecord) {
     : record.active === 1 || record.active === '1'
 }
 
+function extraFieldKeys(config: RelatedMasterCrudConfig): RelatedMasterExtraField[] {
+  return config.extraFields ?? []
+}
+
+function extraText(value: unknown) {
+  if (typeof value === 'number' && Number.isFinite(value)) return String(value)
+  return toText(value).trim()
+}
+
+function camelCaseKey(value: string) {
+  return value.replace(/_([a-z])/g, (_, letter: string) => letter.toUpperCase())
+}
+
+function readExtras(record: ApiRecord, fields: RelatedMasterExtraField[]): Record<string, string> {
+  const extras: Record<string, string> = {}
+  for (const field of fields) {
+    extras[field.name] = extraText(
+      record[field.payloadKey] ??
+        record[field.name] ??
+        record[camelCaseKey(field.payloadKey)] ??
+        record[camelCaseKey(field.name)],
+    )
+  }
+  return extras
+}
+
+function emptyExtras(fields: RelatedMasterExtraField[]): Record<string, string> {
+  const extras: Record<string, string> = {}
+  for (const field of fields) extras[field.name] = ''
+  return extras
+}
+
+function extraPayload(
+  extras: Record<string, string>,
+  fields: RelatedMasterExtraField[],
+): Record<string, string> {
+  const payload: Record<string, string> = {}
+  for (const field of fields) payload[field.payloadKey] = (extras[field.name] ?? '').trim()
+  return payload
+}
+
 function mapRows(
   records: ApiRecord[],
   serialStart: number,
   config: RelatedMasterCrudConfig,
 ): MasterRow[] {
+  const fields = extraFieldKeys(config)
   return records.map((record, index) => {
     const related = readRelated(record, config.relatedObjectKeys, config.relatedIdKeys)
     return {
@@ -136,13 +192,20 @@ function mapRows(
       description: toText(record.description) || '-',
       relatedId: related.id,
       relatedName: related.name,
+      extras: readExtras(record, fields),
       active: readActive(record),
     }
   })
 }
 
-function emptyValues(): FormValues {
-  return { code: '', name: '', description: '', relatedId: '' }
+function emptyValues(config: RelatedMasterCrudConfig): FormValues {
+  return {
+    code: '',
+    name: '',
+    description: '',
+    relatedId: '',
+    extras: emptyExtras(extraFieldKeys(config)),
+  }
 }
 
 function listPath(apiPath: string, search: string, page: number, pageSize: number) {
@@ -157,7 +220,12 @@ function listPath(apiPath: string, search: string, page: number, pageSize: numbe
   return `${apiPath}?${params.toString()}`
 }
 
-function buildPayload(raw: FormValues, relatedField: string, active: boolean) {
+function buildPayload(
+  raw: FormValues,
+  relatedField: string,
+  active: boolean,
+  extraFields: RelatedMasterExtraField[],
+) {
   return {
     code: raw.code.trim(),
     name: raw.name.trim(),
@@ -165,10 +233,16 @@ function buildPayload(raw: FormValues, relatedField: string, active: boolean) {
     display_order: 1,
     active,
     [relatedField]: raw.relatedId.trim(),
+    ...extraPayload(raw.extras, extraFields),
   }
 }
 
-function buildStatusPayload(row: MasterRow, relatedField: string, active: boolean) {
+function buildStatusPayload(
+  row: MasterRow,
+  relatedField: string,
+  active: boolean,
+  extraFields: RelatedMasterExtraField[],
+) {
   return {
     code: row.code.trim(),
     name: row.name.trim(),
@@ -176,21 +250,22 @@ function buildStatusPayload(row: MasterRow, relatedField: string, active: boolea
     display_order: 1,
     active,
     [relatedField]: row.relatedId,
+    ...extraPayload(row.extras, extraFields),
   }
 }
 
 export function RelatedMasterCrudPage({ config }: { config: RelatedMasterCrudConfig }) {
-  const [search, setSearch] = useState('')
-  const [page, setPage] = useState(1)
-  const [pageSize, setPageSize] = useState(10)
+  const { search, setSearch, page, setPage, pageSize, setPageSize } = useListQueryState()
   const [dialogOpen, setDialogOpen] = useState(false)
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [editingCode, setEditingCode] = useState<string | null>(null)
   const [editingActive, setEditingActive] = useState(true)
   const [selectedDeleteCode, setSelectedDeleteCode] = useState<string | null>(null)
   const queryClient = useQueryClient()
+  const extraFields = extraFieldKeys(config)
+  const extraColumns = extraFields.filter((field) => field.column !== false)
   const { register, handleSubmit, reset, formState, control } = useForm<FormValues>({
-    defaultValues: emptyValues(),
+    defaultValues: emptyValues(config),
   })
   const crud = useRouteCrudPermissions(config.route)
 
@@ -287,7 +362,7 @@ export function RelatedMasterCrudPage({ config }: { config: RelatedMasterCrudCon
     if (!crud.canCreate) return
     setEditingCode(null)
     setEditingActive(true)
-    reset(emptyValues())
+    reset(emptyValues(config))
     setDialogOpen(true)
   }
 
@@ -304,6 +379,7 @@ export function RelatedMasterCrudPage({ config }: { config: RelatedMasterCrudCon
       name: row.name,
       description: row.description === '-' ? '' : row.description,
       relatedId: row.relatedId,
+      extras: { ...emptyExtras(extraFields), ...row.extras },
     })
     setDialogOpen(true)
   }
@@ -320,15 +396,21 @@ export function RelatedMasterCrudPage({ config }: { config: RelatedMasterCrudCon
 
   const onSubmit = (raw: FormValues) => {
     if (!raw.code.trim() || !raw.name.trim() || !raw.description.trim() || !raw.relatedId.trim()) return
+    if (extraFields.some((field) => field.required && !(raw.extras[field.name] ?? '').trim())) return
     if (editingCode && !crud.canUpdate) return
     if (!editingCode && !crud.canCreate) return
 
-    const payload = buildPayload(raw, config.relatedField, editingCode ? editingActive : true)
+    const payload = buildPayload(
+      raw,
+      config.relatedField,
+      editingCode ? editingActive : true,
+      extraFields,
+    )
     if (editingCode) updateMutation.mutate({ code: editingCode, payload })
     else createMutation.mutate(payload)
     setDialogOpen(false)
     setEditingCode(null)
-    reset(emptyValues())
+    reset(emptyValues(config))
   }
 
   const onToggleStatus = (row: MasterRow, checked: boolean) => {
@@ -339,7 +421,7 @@ export function RelatedMasterCrudPage({ config }: { config: RelatedMasterCrudCon
     }
     updateMutation.mutate({
       code: row.code,
-      payload: buildStatusPayload(row, config.relatedField, checked),
+      payload: buildStatusPayload(row, config.relatedField, checked, extraFields),
     })
   }
 
@@ -353,7 +435,7 @@ export function RelatedMasterCrudPage({ config }: { config: RelatedMasterCrudCon
             setDialogOpen(open)
             if (!open) {
               setEditingCode(null)
-              reset(emptyValues())
+              reset(emptyValues(config))
             }
           }}
         >
@@ -445,6 +527,36 @@ export function RelatedMasterCrudPage({ config }: { config: RelatedMasterCrudCon
                   </p>
                 ) : null}
               </div>
+              {extraFields.map((field) => (
+                <div key={field.name} className="space-y-2">
+                  <Label htmlFor={`${config.queryKey}-${field.name}`}>
+                    {field.label}{' '}
+                    {field.required ? <span className="text-[var(--fms-delete)]">*</span> : null}
+                  </Label>
+                  <Input
+                    id={`${config.queryKey}-${field.name}`}
+                    type={field.inputType ?? 'text'}
+                    {...register(`extras.${field.name}`, {
+                      required: field.required ? `${field.label} is required` : false,
+                      validate: (value) => {
+                        const trimmed = (value ?? '').trim()
+                        if (field.required && trimmed === '') return `${field.label} cannot be empty`
+                        if (field.inputType === 'email' && trimmed && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
+                          return 'Enter a valid email'
+                        }
+                        return true
+                      },
+                    })}
+                    placeholder={field.placeholder ?? `Enter ${field.label.toLowerCase()}`}
+                    aria-invalid={formState.errors.extras?.[field.name] ? true : undefined}
+                  />
+                  {formState.errors.extras?.[field.name]?.message ? (
+                    <p className="text-xs text-[var(--fms-delete)]">
+                      {formState.errors.extras[field.name]?.message}
+                    </p>
+                  ) : null}
+                </div>
+              ))}
               <div className="space-y-2">
                 <Label htmlFor={`${config.queryKey}-description`}>
                   Description <span className="text-[var(--fms-delete)]">*</span>
@@ -488,7 +600,6 @@ export function RelatedMasterCrudPage({ config }: { config: RelatedMasterCrudCon
                 value={search}
                 onChange={(event) => {
                   setSearch(event.target.value)
-                  setPage(1)
                 }}
                 placeholder={`Search ${config.entityLabel.toLowerCase()}...`}
                 className="pl-9"
@@ -500,7 +611,15 @@ export function RelatedMasterCrudPage({ config }: { config: RelatedMasterCrudCon
             <table className="min-w-full text-sm">
               <thead className="bg-[#f6f6f7] text-[var(--fms-text-header)]">
                 <tr>
-                  {['Sl.No', 'Code', 'Name', config.relatedColumn, 'Description', 'Status'].map((column) => (
+                  {[
+                    'Sl.No',
+                    'Code',
+                    'Name',
+                    config.relatedColumn,
+                    ...extraColumns.map((field) => field.label),
+                    'Description',
+                    'Status',
+                  ].map((column) => (
                     <th key={column} className="px-4 py-3 text-left font-semibold">
                       {column}
                     </th>
@@ -511,19 +630,19 @@ export function RelatedMasterCrudPage({ config }: { config: RelatedMasterCrudCon
               <tbody>
                 {listQuery.isLoading ? (
                   <tr className="border-t border-[var(--fms-strokes)]">
-                    <td colSpan={7} className="px-4 py-6 text-center text-[var(--fms-text-subheading)]">
+                    <td colSpan={7 + extraColumns.length} className="px-4 py-6 text-center text-[var(--fms-text-subheading)]">
                       Loading records...
                     </td>
                   </tr>
                 ) : crud.isResolved && !crud.canRead ? (
                   <tr className="border-t border-[var(--fms-strokes)]">
-                    <td colSpan={7} className="px-4 py-6 text-center text-[var(--fms-text-subheading)]">
+                    <td colSpan={7 + extraColumns.length} className="px-4 py-6 text-center text-[var(--fms-text-subheading)]">
                       You do not have permission to view this data.
                     </td>
                   </tr>
                 ) : rows.length === 0 ? (
                   <tr className="border-t border-[var(--fms-strokes)]">
-                    <td colSpan={7} className="px-4 py-6 text-center text-[var(--fms-text-subheading)]">
+                    <td colSpan={7 + extraColumns.length} className="px-4 py-6 text-center text-[var(--fms-text-subheading)]">
                       No records found.
                     </td>
                   </tr>
@@ -534,6 +653,11 @@ export function RelatedMasterCrudPage({ config }: { config: RelatedMasterCrudCon
                       <td className="px-4 py-3 text-[var(--fms-text-subheading)]">{row.code || '-'}</td>
                       <td className="px-4 py-3 text-[var(--fms-text-subheading)]">{row.name || '-'}</td>
                       <td className="px-4 py-3 text-[var(--fms-text-subheading)]">{relatedName(row)}</td>
+                      {extraColumns.map((field) => (
+                        <td key={field.name} className="px-4 py-3 text-[var(--fms-text-subheading)]">
+                          {row.extras[field.name] || '-'}
+                        </td>
+                      ))}
                       <td className="px-4 py-3 text-[var(--fms-text-subheading)]">{row.description}</td>
                       <td className="px-4 py-3">
                         <div className="inline-flex items-center gap-2">
@@ -575,7 +699,6 @@ export function RelatedMasterCrudPage({ config }: { config: RelatedMasterCrudCon
             onPageChange={(nextPage) => setPage(Math.max(1, Math.min(nextPage, totalPages)))}
             onPageSizeChange={(nextPageSize) => {
               setPageSize(nextPageSize)
-              setPage(1)
             }}
           />
         </CardContent>

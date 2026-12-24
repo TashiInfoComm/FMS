@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { Bell, ClipboardList } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
 
 import { DesignatedTypeListFilter } from '@/features/fuel/components/DesignatedTypeListFilter'
@@ -31,6 +31,7 @@ import {
 } from '@/shared/components/TableRowActionButtons'
 import { TablePagination } from '@/shared/components/TablePagination'
 import { useAccessControl } from '@/shared/hooks/useAccessControl'
+import { useListQueryState, withListReturnTo } from '@/shared/hooks/useListQueryState'
 import { useRouteCrudPermissions } from '@/shared/hooks/useRouteCrudPermissions'
 import { mapApiRoleValue } from '@/shared/lib/realm-role-mapping'
 
@@ -77,10 +78,20 @@ export default function PreventiveMaintenance() {
     canFilterDesignatedVehicleLists(role, user)
   const canViewRenewals = designatedMtoRenewal || !crud.isResolved || crud.canRead
   const renewalViewDenied = crud.isResolved && !crud.canRead && !designatedMtoRenewal
-  const [documentTypeCode, setDocumentTypeCode] = useState(ALL_DOCUMENT_TYPES)
-  const [designationType, setDesignationType] = useState('')
-  const [page, setPage] = useState(1)
-  const [pageSize, setPageSize] = useState(10)
+  const {
+    page,
+    setPage,
+    pageSize,
+    setPageSize,
+    getFilter,
+    setFilter,
+    returnTo,
+  } = useListQueryState()
+  const documentTypeCode = getFilter('document_type', ALL_DOCUMENT_TYPES)
+  const setDocumentTypeCode = (next: string) =>
+    setFilter('document_type', next, ALL_DOCUMENT_TYPES)
+  const designationType = getFilter('designation_type')
+  const setDesignationType = (next: string) => setFilter('designation_type', next)
   const canLoad = canViewRenewals
 
   const typesQuery = useQuery({
@@ -138,11 +149,15 @@ export default function PreventiveMaintenance() {
     normalizeRenewalStatus(row.status) === RENEWAL_PENDING_DRIVER_STATUS
 
   const openSubmitForm = (id: string) => {
-    navigate(`/maintenance/renewal/${encodeURIComponent(id)}`)
+    navigate(`/maintenance/renewal/${encodeURIComponent(id)}`, {
+      state: withListReturnTo(returnTo),
+    })
   }
 
   const openApplicationDetail = (id: string) => {
-    navigate(`/maintenance/renewal/${encodeURIComponent(id)}/details`)
+    navigate(`/maintenance/renewal/${encodeURIComponent(id)}/details`, {
+      state: withListReturnTo(returnTo),
+    })
   }
 
   return (
@@ -229,7 +244,6 @@ export default function PreventiveMaintenance() {
           value={designationType}
           onChange={(next) => {
             setDesignationType(next)
-            setPage(1)
           }}
         />
       ) : null}
@@ -250,7 +264,6 @@ export default function PreventiveMaintenance() {
                 aria-selected={active}
                 onClick={() => {
                   setDocumentTypeCode(tab.id)
-                  setPage(1)
                 }}
                 className={cn(
                   '-mb-px border-b-2 pb-2.5 text-sm font-medium transition-colors',
@@ -388,7 +401,6 @@ export default function PreventiveMaintenance() {
               onPageChange={(nextPage) => setPage(Math.max(1, Math.min(nextPage, totalPages)))}
               onPageSizeChange={(nextPageSize) => {
                 setPageSize(nextPageSize)
-                setPage(1)
               }}
             />
           ) : null}

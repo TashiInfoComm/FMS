@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { useEffect, useState } from 'react'
+import { useEffect } from 'react'
 
 import { Card, CardContent } from '@/components/ui/card'
 import { LoanRequisitionStatusCell } from '@/features/inter-agency-vehicle-loan/components/LoanRequisitionStatusCell'
@@ -24,6 +24,7 @@ import {
 import { PageHeader } from '@/shared/components/PageHeader'
 import { TablePagination } from '@/shared/components/TablePagination'
 import { useAccessControl } from '@/shared/hooks/useAccessControl'
+import { useListQueryState } from '@/shared/hooks/useListQueryState'
 
 const REPORT_TABS = [
   { value: 'borrowing', label: 'Borrowing List' },
@@ -44,11 +45,11 @@ export default function VehicleLoanReports() {
   const { role } = useAccessControl()
   const isHighestAdmin = isHighestAdminRole(role)
   const commonFilters = useReportCommonFilters()
-  const [activeTab, setActiveTab] = useState<ReportTab>('borrowing')
-  const [search, setSearch] = useState('')
-  const [statusFilter, setStatusFilter] = useState<LoanRequisitionStatus | ''>('')
-  const [page, setPage] = useState(1)
-  const [pageSize, setPageSize] = useState(10)
+  const { search, setSearch, page, setPage, pageSize, setPageSize, getFilter, setFilter, setFilters } =
+    useListQueryState()
+  const tabParam = getFilter('tab')
+  const activeTab: ReportTab = tabParam === 'lending' ? 'lending' : 'borrowing'
+  const statusFilter = getFilter('status') as LoanRequisitionStatus | ''
 
   const asLending = !isHighestAdmin && activeTab === 'lending'
 
@@ -89,20 +90,8 @@ export default function VehicleLoanReports() {
   const tableColumnCount = showLendingAgency ? 7 : 6
 
   useEffect(() => {
-    setPage(1)
-  }, [
-    search,
-    statusFilter,
-    pageSize,
-    activeTab,
-    commonFilters.fromDate,
-    commonFilters.toDate,
-    commonFilters.agencyId,
-  ])
-
-  useEffect(() => {
     if (page > totalPages) setPage(totalPages)
-  }, [page, totalPages])
+  }, [page, setPage, totalPages])
 
   const handleExport = (format: 'xlsx' | 'pdf') => {
     window.alert(
@@ -143,9 +132,11 @@ export default function VehicleLoanReports() {
           tabs={REPORT_TABS}
           value={activeTab}
           onValueChange={(next) => {
-            setActiveTab(next)
-            setSearch('')
-            setStatusFilter('')
+            setFilters({
+              tab: { value: next, defaultValue: 'borrowing' },
+              search: { value: '' },
+              status: { value: '' },
+            })
           }}
           aria-label="Vehicle loan report types"
         />
@@ -175,7 +166,7 @@ export default function VehicleLoanReports() {
               extraFilters={
                 <SearchableAutocomplete
                   value={statusFilter}
-                  onChange={(value) => setStatusFilter(value as LoanRequisitionStatus | '')}
+                  onChange={(value) => setFilter('status', value)}
                   options={STATUS_FILTER_OPTIONS}
                   placeholder="All Statuses"
                   searchPlaceholder="Search status…"
@@ -307,7 +298,6 @@ export default function VehicleLoanReports() {
             onPageChange={(nextPage) => setPage(Math.max(1, Math.min(nextPage, totalPages)))}
             onPageSizeChange={(nextPageSize) => {
               setPageSize(nextPageSize)
-              setPage(1)
             }}
           />
         </CardContent>

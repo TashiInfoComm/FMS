@@ -28,6 +28,7 @@ import { CancelRowActionButton, DetailRowActionButton, ExtendTripRowActionButton
 import { useAccessControl } from '@/shared/hooks/useAccessControl'
 import { useUserStore } from '@/services/user-store'
 import { TablePagination } from '@/shared/components/TablePagination'
+import { useListQueryState, withListReturnTo } from '@/shared/hooks/useListQueryState'
 import { useRouteCrudPermissions } from '@/shared/hooks/useRouteCrudPermissions'
 import { showErrorToast, showSuccessToast } from '@/shared/lib/toast'
 
@@ -45,9 +46,8 @@ function TripRequisition() {
   const { role } = useAccessControl()
   const user = useUserStore((state) => state.user)
   const userIdentityIds = useMemo(() => readUserIdentityIds(user), [user])
-  const [search, setSearch] = useState('')
-  const [page, setPage] = useState(1)
-  const [pageSize, setPageSize] = useState(10)
+  const { search, setSearch, page, setPage, pageSize, setPageSize, returnTo } =
+    useListQueryState()
   const [cancelTarget, setCancelTarget] = useState<CancelTarget | null>(null)
   const [cancellationReason, setCancellationReason] = useState('')
 
@@ -66,16 +66,12 @@ function TripRequisition() {
     Math.max(1, Math.ceil(totalCount / Math.max(1, effectivePageSize)))
 
   useEffect(() => {
-    setPage(1)
-  }, [search, pageSize])
-
-  useEffect(() => {
     if (page > totalPages) setPage(totalPages)
   }, [page, totalPages])
 
   const openDetail = (row: (typeof rows)[number]) => {
     navigate(`/trip/requisition/${encodeURIComponent(row.id)}`, {
-      state: { hasFeedback: row.hasFeedback },
+      state: withListReturnTo(returnTo, { hasFeedback: row.hasFeedback }),
     })
   }
 
@@ -90,7 +86,7 @@ function TripRequisition() {
 
   const openExtension = (row: (typeof rows)[number]) => {
     navigate(`/trip/requisition/${encodeURIComponent(row.id)}`, {
-      state: { hasFeedback: row.hasFeedback, extendTrip: true },
+      state: withListReturnTo(returnTo, { hasFeedback: row.hasFeedback, extendTrip: true }),
     })
   }
 
@@ -143,7 +139,7 @@ function TripRequisition() {
         />
         {crud.canCreate ? (
           <Button asChild className="w-full sm:w-auto">
-            <Link to="/trip/request/create">
+            <Link to="/trip/request/create" state={withListReturnTo(returnTo)}>
               <Plus className="mr-1 h-4 w-4" />
               Request New Trip
             </Link>
@@ -157,7 +153,6 @@ function TripRequisition() {
             search={search}
             onSearchChange={(next) => {
               setSearch(next)
-              setPage(1)
             }}
             searchPlaceholder="Search trip type, purpose, route, status…"
             searchAriaLabel="Search my trips"
@@ -358,7 +353,6 @@ function TripRequisition() {
             }
             onPageSizeChange={(nextPageSize) => {
               setPageSize(nextPageSize)
-              setPage(1)
             }}
           />
         </CardContent>

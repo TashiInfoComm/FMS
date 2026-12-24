@@ -24,6 +24,7 @@ import {
 } from '@/shared/components/MobileListCard'
 import { PageHeader } from '@/shared/components/PageHeader'
 import { TablePagination } from '@/shared/components/TablePagination'
+import { useListQueryState } from '@/shared/hooks/useListQueryState'
 import { useRouteCrudPermissions } from '@/shared/hooks/useRouteCrudPermissions'
 import { showErrorToast } from '@/shared/lib/toast'
 
@@ -51,10 +52,9 @@ export default function ParkingReports() {
   const commonFilters = useReportCommonFilters()
   const crud = useRouteCrudPermissions('/reports/parking')
   const canExport = crud.hasAction('export')
-  const [search, setSearch] = useState('')
-  const [statusFilter, setStatusFilter] = useState<ParkingClaimStatus | ''>('')
-  const [page, setPage] = useState(1)
-  const [pageSize, setPageSize] = useState(10)
+  const { search, setSearch, page, setPage, pageSize, setPageSize, getFilter, setFilter } =
+    useListQueryState()
+  const statusFilter = getFilter('status') as ParkingClaimStatus | ''
   const [exportingFormat, setExportingFormat] = useState<ParkingReportExportFormat | null>(null)
 
   const listQueryKey = [
@@ -88,19 +88,8 @@ export default function ParkingReports() {
   const serialBase = parkingReportQuery.data?.serialBase ?? (page - 1) * effectivePageSize
 
   useEffect(() => {
-    setPage(1)
-  }, [
-    search,
-    statusFilter,
-    pageSize,
-    commonFilters.fromDate,
-    commonFilters.toDate,
-    commonFilters.agencyId,
-  ])
-
-  useEffect(() => {
     if (page > totalPages) setPage(totalPages)
-  }, [page, totalPages])
+  }, [page, setPage, totalPages])
 
   const handleExport = async (format: ParkingReportExportFormat) => {
     if (exportingFormat) return
@@ -171,7 +160,7 @@ export default function ParkingReports() {
                 <SearchableAutocomplete
                   value={statusFilter || 'all'}
                   onChange={(value) =>
-                    setStatusFilter(value === 'all' ? '' : (value as ParkingClaimStatus))
+                    setFilter('status', value === 'all' ? '' : value)
                   }
                   options={STATUS_FILTER_OPTIONS.map((option) => ({
                     value: option.value || 'all',
@@ -301,7 +290,6 @@ export default function ParkingReports() {
             onPageChange={(nextPage) => setPage(Math.max(1, Math.min(nextPage, totalPages)))}
             onPageSizeChange={(nextPageSize) => {
               setPageSize(nextPageSize)
-              setPage(1)
             }}
           />
         </CardContent>

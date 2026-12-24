@@ -1,6 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
 import { Plus } from 'lucide-react'
-import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 
 import { Button } from '@/components/ui/button'
@@ -32,6 +31,7 @@ import {
 } from '@/shared/components/TableRowActionButtons'
 import { TablePagination } from '@/shared/components/TablePagination'
 import { useAccessControl } from '@/shared/hooks/useAccessControl'
+import { useListQueryState, withListReturnTo } from '@/shared/hooks/useListQueryState'
 import { useRouteCrudPermissions } from '@/shared/hooks/useRouteCrudPermissions'
 import {
   canFilterDesignatedVehicleLists,
@@ -59,11 +59,21 @@ export default function FuelLog() {
     canFilterDesignatedVehicleLists(role, user)
   const showVehicleFilter =
     roleMatches(apiRoleName, 'fms-mto') || roleMatches(role, 'fms-mto')
-  const [search, setSearch] = useState('')
-  const [vehicleId, setVehicleId] = useState('')
-  const [designationType, setDesignationType] = useState('')
-  const [page, setPage] = useState(1)
-  const [pageSize, setPageSize] = useState(10)
+  const {
+    search,
+    setSearch,
+    page,
+    setPage,
+    pageSize,
+    setPageSize,
+    getFilter,
+    setFilter,
+    returnTo,
+  } = useListQueryState()
+  const vehicleId = getFilter('vehicle_id')
+  const designationType = getFilter('designation_type')
+  const setVehicleId = (next: string) => setFilter('vehicle_id', next)
+  const setDesignationType = (next: string) => setFilter('designation_type', next)
   const designationTypeParam = showDesignatedTypeFilter ? designationType : ''
   const vehicleIdParam = showVehicleFilter ? vehicleId : ''
 
@@ -83,7 +93,9 @@ export default function FuelLog() {
   const serialBase = listQuery.data?.serialBase ?? (page - 1) * pageSize
 
   const openDetail = (row: FuelLogListRow) => {
-    navigate(`/fuel/logs/${encodeURIComponent(row.id)}`)
+    navigate(`/fuel/logs/${encodeURIComponent(row.id)}`, {
+      state: withListReturnTo(returnTo),
+    })
   }
 
   return (
@@ -95,7 +107,7 @@ export default function FuelLog() {
             asChild
             className="w-full bg-[var(--fms-button)] hover:bg-[var(--fms-button-hover)] sm:w-auto"
           >
-            <Link to="/fuel/create-fuel-log">
+            <Link to="/fuel/create-fuel-log" state={withListReturnTo(returnTo)}>
               <Plus className="mr-1 h-4 w-4" />
               Add Fuel Log
             </Link>
@@ -109,7 +121,6 @@ export default function FuelLog() {
             search={search}
             onSearchChange={(next) => {
               setSearch(next)
-              setPage(1)
             }}
             searchPlaceholder="Search driver, vehicle, status, date…"
             searchAriaLabel="Search fuel logs"
@@ -120,7 +131,6 @@ export default function FuelLog() {
                     value={vehicleId}
                     onChange={(next) => {
                       setVehicleId(next)
-                      setPage(1)
                     }}
                   />
                 ) : null}
@@ -129,7 +139,6 @@ export default function FuelLog() {
                     value={designationType}
                     onChange={(next) => {
                       setDesignationType(next)
-                      setPage(1)
                     }}
                   />
                 ) : null}
@@ -300,7 +309,6 @@ export default function FuelLog() {
             }
             onPageSizeChange={(nextPageSize) => {
               setPageSize(nextPageSize)
-              setPage(1)
             }}
           />
         </CardContent>

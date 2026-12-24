@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Pencil } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 
 import { Button } from "@/components/ui/button";
@@ -40,6 +40,7 @@ import {
 import { TablePagination } from "@/shared/components/TablePagination";
 import { useUserStore } from "@/services/user-store";
 import { useAccessControl } from "@/shared/hooks/useAccessControl";
+import { useListQueryState, withListReturnTo } from "@/shared/hooks/useListQueryState";
 import { useRouteCrudPermissions } from "@/shared/hooks/useRouteCrudPermissions";
 import { canFilterDesignatedVehicleLists } from "@/shared/lib/designated-mto-access";
 
@@ -125,12 +126,23 @@ export default function QuotaRequestList() {
   const showDesignatedTypeFilter =
     canFilterDesignatedVehicleLists(apiRoleName, user) ||
     canFilterDesignatedVehicleLists(role, user);
-  const [search, setSearch] = useState("");
-  const [vehicleId, setVehicleId] = useState("");
-  const [statusFilter, setStatusFilter] = useState("all");
-  const [requestChannel, setRequestChannel] = useState("");
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const {
+    search,
+    setSearch,
+    page,
+    setPage,
+    pageSize,
+    setPageSize,
+    getFilter,
+    setFilter,
+    returnTo,
+  } = useListQueryState();
+  const vehicleId = getFilter("vehicle_id");
+  const statusFilter = getFilter("status", "all");
+  const requestChannel = getFilter("designation_type");
+  const setVehicleId = (next: string) => setFilter("vehicle_id", next);
+  const setStatusFilter = (next: string) => setFilter("status", next, "all");
+  const setRequestChannel = (next: string) => setFilter("designation_type", next);
   const requestChannelParam = showDesignatedTypeFilter ? requestChannel : "";
 
   const listQuery = useQuery({
@@ -174,12 +186,15 @@ export default function QuotaRequestList() {
     normalizedRole.includes("finance officer");
 
   const openDetail = (row: QuotaRequestListRow) => {
-    navigate(`/fuel/quota-request-list/${encodeURIComponent(row.id)}`);
+    navigate(`/fuel/quota-request-list/${encodeURIComponent(row.id)}`, {
+      state: withListReturnTo(returnTo),
+    });
   };
 
   const openReplenish = (row: QuotaRequestListRow) => {
     navigate(
       `/fuel/quota-request-list/${encodeURIComponent(row.id)}/replenish`,
+      { state: withListReturnTo(returnTo) },
     );
   };
 
@@ -200,7 +215,6 @@ export default function QuotaRequestList() {
             search={search}
             onSearchChange={(next) => {
               setSearch(next);
-              setPage(1);
             }}
             searchPlaceholder="Search vehicle"
             searchAriaLabel="Search quota requests"
@@ -210,7 +224,6 @@ export default function QuotaRequestList() {
                   value={vehicleId}
                   onChange={(next) => {
                     setVehicleId(next);
-                    setPage(1);
                   }}
                 />
                 {showDesignatedTypeFilter ? (
@@ -218,7 +231,6 @@ export default function QuotaRequestList() {
                     value={requestChannel}
                     onChange={(next) => {
                       setRequestChannel(next);
-                      setPage(1);
                     }}
                   />
                 ) : null}
@@ -226,7 +238,6 @@ export default function QuotaRequestList() {
                   value={statusFilter}
                   onValueChange={(next) => {
                     setStatusFilter(next);
-                    setPage(1);
                   }}
                 >
                   <SelectTrigger className="h-8 w-full sm:w-[200px]">
@@ -453,7 +464,6 @@ export default function QuotaRequestList() {
             }
             onPageSizeChange={(nextPageSize) => {
               setPageSize(nextPageSize);
-              setPage(1);
             }}
           />
         </CardContent>

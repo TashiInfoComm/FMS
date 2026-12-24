@@ -28,6 +28,7 @@ import {
 } from "@/shared/components/TableRowActionButtons";
 import { TablePagination } from "@/shared/components/TablePagination";
 import { applyPagination } from "@/shared/utils/pagination";
+import { useListQueryState, withListReturnTo } from "@/shared/hooks/useListQueryState";
 import { useRouteCrudPermissions } from "@/shared/hooks/useRouteCrudPermissions";
 import { showErrorToast, showSuccessToast } from "@/shared/lib/toast";
 import { Badge } from "@/components/ui/badge";
@@ -193,6 +194,9 @@ type MasterSectionProps = {
   basePath: string;
   queryKey: string;
   deleteTitle: string;
+  pageKey: string;
+  pageSizeKey: string;
+  searchKey: string;
 };
 
 /** Full CRUD + pagination for one master resource; parameterized by `basePath` and React Query `queryKey`. */
@@ -202,10 +206,12 @@ function MasterSection({
   basePath,
   queryKey,
   deleteTitle,
+  pageKey,
+  pageSizeKey,
+  searchKey,
 }: MasterSectionProps) {
-  const [search, setSearch] = useState("");
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const { search, setSearch, page, setPage, pageSize, setPageSize, returnTo } =
+    useListQueryState({ pageKey, pageSizeKey, searchKey });
   const [dialogOpen, setDialogOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [editingCode, setEditingCode] = useState<string | null>(null);
@@ -412,7 +418,9 @@ function MasterSection({
       showErrorToast("Missing code for vehicle category detail");
       return;
     }
-    navigate(`/master/vehicle-type-category/${encodeURIComponent(row.code)}`);
+    navigate(`/master/vehicle-type-category/${encodeURIComponent(row.code)}`, {
+      state: withListReturnTo(returnTo),
+    });
   };
 
   const onConfirmDelete = () => {
@@ -770,7 +778,6 @@ function MasterSection({
                 value={search}
                 onChange={(event) => {
                   setSearch(event.target.value);
-                  setPage(1);
                 }}
                 placeholder={`Search ${title.toLowerCase()}...`}
                 className="pl-9"
@@ -918,7 +925,6 @@ function MasterSection({
             }
             onPageSizeChange={(nextPageSize) => {
               setPageSize(nextPageSize);
-              setPage(1);
             }}
           />
         </CardContent>
@@ -943,10 +949,20 @@ function tabFromSearchParam(tab: string | null): VehicleMetaTab {
 
 /** Routes between Vehicle Type and Vehicle Category CRUD sub-pages using local tab state only. */
 export function VehicleTypeCategoryPage() {
-  const [searchParams] = useSearchParams();
-  const [activeTab, setActiveTab] = useState<VehicleMetaTab>(() =>
-    tabFromSearchParam(searchParams.get("tab")),
-  );
+  const [searchParams, setSearchParams] = useSearchParams();
+  const activeTab = tabFromSearchParam(searchParams.get("tab"));
+
+  const selectTab = (tab: VehicleMetaTab) => {
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        if (tab === "Vehicle Category") next.delete("tab");
+        else next.set("tab", "type");
+        return next;
+      },
+      { replace: true },
+    );
+  };
 
   return (
     <section className="space-y-4">
@@ -956,7 +972,7 @@ export function VehicleTypeCategoryPage() {
             <button
               key={tab}
               type="button"
-              onClick={() => setActiveTab(tab)}
+              onClick={() => selectTab(tab)}
               className={
                 tab === activeTab
                   ? "rounded-sm bg-white px-3 py-1.5 text-sm text-[var(--fms-text-header)] shadow-xs"
@@ -976,6 +992,9 @@ export function VehicleTypeCategoryPage() {
           basePath="/master/vehicle-types"
           queryKey="master-vehicle-type"
           deleteTitle="Delete Vehicle Type"
+          pageKey="type_page"
+          pageSizeKey="type_page_size"
+          searchKey="type_search"
         />
       ) : (
         <MasterSection
@@ -984,6 +1003,9 @@ export function VehicleTypeCategoryPage() {
           basePath="/master/vehicle-categories"
           queryKey="master-vehicle-categories"
           deleteTitle="Delete Vehicle Category"
+          pageKey="category_page"
+          pageSizeKey="category_page_size"
+          searchKey="category_search"
         />
       )}
     </section>

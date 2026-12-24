@@ -24,14 +24,17 @@ import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
 import { ServicesPartsTable } from '@/features/maintenance/components/ServicesPartsTable'
 import {
-  getServicePartOptions,
   sumLineItems,
   type MaintenanceLineItem,
+  type ServicePartOption,
   type WorkOrderDetail as WorkOrderDetailData,
-  type WorkOrderProofAttachment,
   type WorkOrderServiceRecord,
 } from '@/features/maintenance/lib/maintenance-mock-data'
-import { fetchMaintenanceTypes } from '@/features/maintenance/lib/maintenance-masters-api'
+import {
+  fetchMaintenanceTypes,
+  fetchVehiclePartsByMaintenanceTypeId,
+  fetchWorkshops,
+} from '@/features/maintenance/lib/maintenance-masters-api'
 import {
   formatWorkOrderStatusLabel,
   resolveMaintenanceTypeKind,
@@ -45,17 +48,16 @@ import {
   assignWorkOrderDriver,
   reviewWorkOrderAsSpecificMto,
   completeWorkOrder,
-  fetchProblemReportProofAttachments,
   fetchWorkOrderById,
   financeVerifyWorkOrder,
   markWorkOrderPaid,
   reviewWorkOrderAsAgencyMto,
   type AgencyMtoReviewAction,
-  openProblemReportProofAttachment,
   openWorkOrderInvoice,
   rejectWorkOrder,
   updateWorkOrderServicesAndParts,
   verifyWorkOrder,
+  type VerifyWorkOrderForwardTo,
   type VerifyWorkOrderInput,
 } from '@/features/maintenance/lib/work-orders-api'
 import { fetchUsersForSelect } from '@/features/user/lib/users-api'
@@ -63,10 +65,7 @@ import { useUserStore } from '@/services/user-store'
 import { BackToListButton } from '@/shared/components/BackToListButton'
 import { PageHeader } from '@/shared/components/PageHeader'
 import { SearchableAutocomplete } from '@/shared/components/SearchableAutocomplete'
-import {
-  DetailInlineValueSkeleton,
-  DetailReadOnlyFieldSkeleton,
-} from '@/shared/components/detail-loading'
+import { DetailInlineValueSkeleton } from '@/shared/components/detail-loading'
 import { useAccessControl } from '@/shared/hooks/useAccessControl'
 import { useRouteCrudPermissions } from '@/shared/hooks/useRouteCrudPermissions'
 import {
@@ -77,10 +76,15 @@ import {
   userHandlesDesignatedVehicles,
 } from '@/shared/lib/designated-mto-access'
 import { todayDateInputValue } from '@/shared/lib/date-input'
-import { isUuidLike } from '@/shared/lib/organogram-master-lookup'
 import { showErrorToast, showSuccessToast } from '@/shared/lib/toast'
 import { preOpenBrowserTab } from '@/shared/lib/open-in-new-tab'
 import { cn } from '@/lib/utils'
+
+const OTHER_WORKSHOP_VALUE = '__other__'
+
+function isValidEmail(value: string): boolean {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)
+}
 
 /** Statuses on which an accountant can mark a work order paid, after finance verification. */
 const ACCOUNTANT_PAID_STATUSES = new Set([
@@ -246,93 +250,6 @@ function FieldReadOnly({
   )
 }
 
-function ProblemReportProofAttachments({
-  workOrderId,
-  reportId,
-  fallback,
-}: {
-  workOrderId: string
-  reportId: string
-  fallback: WorkOrderProofAttachment[]
-}) {
-  const canFetch = isUuidLike(workOrderId) && isUuidLike(reportId)
-  const attachmentsQuery = useQuery({
-    queryKey: [
-      'maintenance-work-order',
-      workOrderId,
-      'problem-report-proof-attachments',
-      reportId,
-    ],
-    queryFn: () => fetchProblemReportProofAttachments(workOrderId, reportId),
-    enabled: canFetch,
-  })
-  const attachments =
-    attachmentsQuery.isSuccess && attachmentsQuery.data.length > 0
-      ? attachmentsQuery.data
-      : fallback
-
-  return (
-    <div className="space-y-2">
-      <Label>Proof Attachments</Label>
-      {attachmentsQuery.isLoading && attachments.length === 0 ? (
-        <Skeleton className="h-10 w-64 rounded-full" />
-      ) : attachments.length === 0 ? (
-        <Input readOnly value="" placeholder="—" className="bg-[#f8f8f9]" />
-      ) : (
-        <div className="flex flex-wrap gap-2">
-          {attachments.map((attachment) => (
-            <ProofAttachmentChip
-              key={attachment.id}
-              workOrderId={workOrderId}
-              reportId={reportId}
-              attachment={attachment}
-            />
-          ))}
-        </div>
-      )}
-    </div>
-  )
-}
-
-function ProofAttachmentChip({
-  workOrderId,
-  reportId,
-  attachment,
-}: {
-  workOrderId: string
-  reportId: string
-  attachment: WorkOrderProofAttachment
-}) {
-  const openMutation = useMutation({
-    mutationFn: (targetWindow: Window | null) =>
-      openProblemReportProofAttachment(workOrderId, reportId, attachment, targetWindow),
-    onError: (error, targetWindow) => {
-      if (targetWindow && !targetWindow.closed) targetWindow.close()
-      showErrorToast(error, 'Could not open attachment')
-    },
-  })
-
-  return (
-    <button
-      type="button"
-      disabled={openMutation.isPending}
-      onClick={() => openMutation.mutate(preOpenBrowserTab())}
-      className={cn(
-        'inline-flex items-center gap-2 rounded-full border border-[#bfdbfe] bg-[#eff6ff] px-3 py-2 text-left text-sm text-[var(--fms-primary)]',
-        openMutation.isPending
-          ? 'cursor-wait opacity-70'
-          : 'cursor-pointer transition-colors hover:bg-[#dbeafe]',
-      )}
-    >
-      <CloudUpload className="h-4 w-4 shrink-0" />
-      <span className="font-medium underline-offset-2 hover:underline">
-        {openMutation.isPending ? 'Opening…' : attachment.fileName}
-      </span>
-      <span className="text-[var(--fms-text-subheading)]">{attachment.sizeLabel}</span>
-    </button>
-  )
-}
-
 export default function WorkOrderDetail() {
   const navigate = useNavigate()
   const location = useLocation()
@@ -361,9 +278,11 @@ export default function WorkOrderDetail() {
   const canEditServicesParts = isMtoRole
   const canShowServicesPartsTable = canViewServicesParts || isDriverRole
 
-  const servicePartOptions = useMemo(() => getServicePartOptions(), [])
   const [lineItems, setLineItems] = useState<MaintenanceLineItem[]>([])
   const [approveDialogOpen, setApproveDialogOpen] = useState(false)
+  const [workshopId, setWorkshopId] = useState('')
+  const [workshopName, setWorkshopName] = useState('')
+  const [workshopOwnerEmail, setWorkshopOwnerEmail] = useState('')
   const [completeDialogOpen, setCompleteDialogOpen] = useState(false)
   const [verifyDialogOpen, setVerifyDialogOpen] = useState(false)
   const [rejectDialogOpen, setRejectDialogOpen] = useState(false)
@@ -372,7 +291,9 @@ export default function WorkOrderDetail() {
   const [rejectReason, setRejectReason] = useState('')
   const [invoiceNumber, setInvoiceNumber] = useState('')
   const [invoiceDate, setInvoiceDate] = useState('')
+  const [invoiceAmount, setInvoiceAmount] = useState('')
   const [verifyRemarks, setVerifyRemarks] = useState('')
+  const [verifyForwardTo, setVerifyForwardTo] = useState<VerifyWorkOrderForwardTo | ''>('')
   const [invoiceFile, setInvoiceFile] = useState<File | null>(null)
   const [assignDriverDialogOpen, setAssignDriverDialogOpen] = useState(false)
   const [selectedDriverId, setSelectedDriverId] = useState('')
@@ -384,6 +305,7 @@ export default function WorkOrderDetail() {
   const [agencyMtoRemarks, setAgencyMtoRemarks] = useState('')
   const [paidDialogOpen, setPaidDialogOpen] = useState(false)
   const [paidRemarks, setPaidRemarks] = useState('')
+  const [paymentInstructionNo, setPaymentInstructionNo] = useState('')
   const invoiceFileInputRef = useRef<HTMLInputElement>(null)
 
   const detailQuery = useQuery({
@@ -395,18 +317,59 @@ export default function WorkOrderDetail() {
 
   const workOrder = detailQuery.data
   const resolveMaintenanceType = workOrder ? needsMaintenanceTypeLookup(workOrder) : false
+  const workOrderMaintenanceTypeId = workOrder?.maintenanceTypeId?.trim() ?? ''
 
   const maintenanceTypeQuery = useQuery({
     queryKey: ['maintenance', 'maintenance-types'],
     queryFn: fetchMaintenanceTypes,
-    enabled: Boolean(workOrder) && resolveMaintenanceType,
+    enabled:
+      Boolean(workOrder) && (resolveMaintenanceType || !workOrderMaintenanceTypeId),
     staleTime: 60_000,
   })
+
+  const maintenanceTypeIdForParts = useMemo(() => {
+    if (workOrderMaintenanceTypeId) return workOrderMaintenanceTypeId
+    const label = workOrder?.maintenanceType?.trim() ?? ''
+    if (!label) return ''
+    const match = maintenanceTypeQuery.data?.find(
+      (option) =>
+        option.label === label || option.code === label || option.value === label,
+    )
+    return match?.value ?? ''
+  }, [
+    workOrderMaintenanceTypeId,
+    workOrder?.maintenanceType,
+    maintenanceTypeQuery.data,
+  ])
+
+  const vehiclePartsQuery = useQuery({
+    queryKey: ['maintenance', 'vehicle-parts', maintenanceTypeIdForParts],
+    queryFn: () => fetchVehiclePartsByMaintenanceTypeId(maintenanceTypeIdForParts),
+    enabled: Boolean(maintenanceTypeIdForParts),
+    staleTime: 60_000,
+  })
+
+  const servicePartOptions = useMemo<ServicePartOption[]>(
+    () =>
+      (vehiclePartsQuery.data ?? []).map((option) => ({
+        id: option.value,
+        label: option.label,
+        unitPrice: option.unitPrice,
+      })),
+    [vehiclePartsQuery.data],
+  )
 
   const driversQuery = useQuery({
     queryKey: ['admin-users', 'fms-driver', 100],
     queryFn: () => fetchUsersForSelect(100),
     enabled: assignDriverDialogOpen,
+    staleTime: 60_000,
+  })
+
+  const workshopsQuery = useQuery({
+    queryKey: ['maintenance', 'workshops'],
+    queryFn: fetchWorkshops,
+    enabled: approveDialogOpen,
     staleTime: 60_000,
   })
 
@@ -485,6 +448,28 @@ export default function WorkOrderDetail() {
         })
       }
 
+      const mtoPendingApproval =
+        workOrder != null &&
+        workOrder.status.trim().toUpperCase().replace(/[\s-]+/g, '_') ===
+          'PENDING_MTO_APPROVAL' &&
+        isMtoRole
+
+      if (mtoPendingApproval) {
+        if (workshopId === OTHER_WORKSHOP_VALUE) {
+          return approveWorkOrder(workOrderId, {
+            remarks,
+            services_and_parts: servicesAndParts,
+            workshop_name: workshopName,
+            workshop_owner_email: workshopOwnerEmail,
+          })
+        }
+        return approveWorkOrder(workOrderId, {
+          remarks,
+          services_and_parts: servicesAndParts,
+          workshop_id: workshopId,
+        })
+      }
+
       return approveWorkOrder(workOrderId, {
         remarks,
         services_and_parts: servicesAndParts,
@@ -493,6 +478,9 @@ export default function WorkOrderDetail() {
     onSuccess: () => {
       setApproveDialogOpen(false)
       setRemarks('')
+      setWorkshopId('')
+      setWorkshopName('')
+      setWorkshopOwnerEmail('')
       void queryClient.invalidateQueries({ queryKey: ['maintenance-work-orders'] })
       void queryClient.invalidateQueries({ queryKey: ['maintenance-work-order'] })
       const maintenanceTypeCodeOnSubmit =
@@ -667,11 +655,18 @@ export default function WorkOrderDetail() {
       if (!showMarkPaid) {
         throw new Error('You do not have permission to mark this work order paid.')
       }
-      return markWorkOrderPaid(workOrderId, { remarks: paidRemarks })
+      if (!paymentInstructionNo.trim()) {
+        throw new Error('Payment instruction number is required.')
+      }
+      return markWorkOrderPaid(workOrderId, {
+        remarks: paidRemarks,
+        payment_instruction_no: paymentInstructionNo,
+      })
     },
     onSuccess: () => {
       setPaidDialogOpen(false)
       setPaidRemarks('')
+      setPaymentInstructionNo('')
       void queryClient.invalidateQueries({ queryKey: ['maintenance-work-orders'] })
       void queryClient.invalidateQueries({ queryKey: ['maintenance-work-order', workOrderId] })
       showSuccessToast('Work order marked as paid.')
@@ -692,7 +687,9 @@ export default function WorkOrderDetail() {
       setVerifyDialogOpen(false)
       setInvoiceNumber('')
       setInvoiceDate('')
+      setInvoiceAmount('')
       setVerifyRemarks('')
+      setVerifyForwardTo('')
       setInvoiceFile(null)
       if (invoiceFileInputRef.current) invoiceFileInputRef.current.value = ''
       void queryClient.invalidateQueries({ queryKey: ['maintenance-work-orders'] })
@@ -712,7 +709,7 @@ export default function WorkOrderDetail() {
         .map((row) => ({
           name: row.description.trim(),
           unit_price: row.unitPrice,
-          quantity: row.quantity,
+          quantity: 1,
           notes: (row.notes ?? '').trim(),
         }))
       return updateWorkOrderServicesAndParts(workOrderId, newItems)
@@ -738,11 +735,22 @@ export default function WorkOrderDetail() {
         if (row.servicePartId) return row
         const match = servicePartOptions.find((option) => option.label === row.description)
         return match
-          ? { ...row, servicePartId: match.id, unitPrice: match.unitPrice, isNew: false }
+          ? { ...row, servicePartId: match.id, isNew: false }
           : { ...row, isNew: false }
       }),
     )
-  }, [workOrder, servicePartOptions])
+  }, [workOrder])
+
+  useEffect(() => {
+    if (servicePartOptions.length === 0) return
+    setLineItems((prev) =>
+      prev.map((row) => {
+        if (row.servicePartId) return row
+        const match = servicePartOptions.find((option) => option.label === row.description)
+        return match ? { ...row, servicePartId: match.id } : row
+      }),
+    )
+  }, [servicePartOptions])
 
   const total = useMemo(() => sumLineItems(lineItems), [lineItems])
   const maintenanceTypeCode = useMemo(() => {
@@ -897,6 +905,7 @@ export default function WorkOrderDetail() {
   const showEscalateAction =
     shouldShowEscalate || specificMtoShouldEscalate || secretariatMajorShouldEscalate
   const canShowApproveButton =
+    showMtoApproveRejectActions ||
     showSpecificMtoServices ||
     secretariatMajorShouldEscalate ||
     (hasServiceParts &&
@@ -907,12 +916,14 @@ export default function WorkOrderDetail() {
     isAgencyAdminRole && workOrder?.reEscalationPending === true
   const canShowRejectButton =
     !hideAgencyRejectWhileReEscalationPending &&
-    (showSpecificMtoDecision ||
+    (showMtoApproveRejectActions ||
+      showSpecificMtoDecision ||
       (showApproveRejectActions &&
         crud.isResolved &&
         crud.canReject &&
         !shouldShowEscalate &&
         !isMajorType))
+  const mtoApprovesWithWorkshop = showMtoApproveRejectActions
   const canShowVerifyButton =
     showVerifyMaintenance && crud.isResolved && crud.hasAction('verify')
   const showServiceRecordDetail = Boolean(
@@ -995,6 +1006,30 @@ export default function WorkOrderDetail() {
       showErrorToast('Remarks are required.')
       return
     }
+    if (mtoApprovesWithWorkshop) {
+      const pricedRows = lineItems.filter((row) => {
+        const description = row.description.trim()
+        return description !== '' && description !== '—'
+      })
+      if (pricedRows.some((row) => !(row.unitPrice > 0))) {
+        showErrorToast('Please enter a price for each service or part.')
+        return
+      }
+      if (!workshopId) {
+        showErrorToast('Please select a workshop.')
+        return
+      }
+      if (workshopId === OTHER_WORKSHOP_VALUE) {
+        if (!workshopName.trim() || !workshopOwnerEmail.trim()) {
+          showErrorToast('Please enter the workshop name and owner email.')
+          return
+        }
+        if (!isValidEmail(workshopOwnerEmail.trim())) {
+          showErrorToast('Please enter a valid workshop owner email.')
+          return
+        }
+      }
+    }
     approveMutation.mutate()
   }
 
@@ -1013,6 +1048,10 @@ export default function WorkOrderDetail() {
     if (newRows.length === 0) return
     if (validNewRows.length === 0) {
       showErrorToast('Please select at least one new service/part before update.')
+      return
+    }
+    if (validNewRows.some((row) => !Number.isFinite(row.unitPrice) || row.unitPrice < 0)) {
+      showErrorToast('Please enter a valid unit price for each new service/part.')
       return
     }
     updateServicesMutation.mutate(validNewRows)
@@ -1065,7 +1104,9 @@ export default function WorkOrderDetail() {
   const openVerifyDialog = () => {
     setInvoiceNumber('')
     setInvoiceDate(todayDateInputValue())
+    setInvoiceAmount('')
     setVerifyRemarks('')
+    setVerifyForwardTo('FINANCE_OFFICER')
     setInvoiceFile(null)
     if (invoiceFileInputRef.current) invoiceFileInputRef.current.value = ''
     setVerifyDialogOpen(true)
@@ -1085,10 +1126,34 @@ export default function WorkOrderDetail() {
       showErrorToast('Invoice date is required.')
       return
     }
+    const existingInvoice = Boolean(workOrder?.serviceRecord?.invoiceUrl?.trim())
+    if (!invoiceFile && !existingInvoice) {
+      showErrorToast('Invoice file is required.')
+      return
+    }
+    if (invoiceFile && invoiceFile.size > 20 * 1024 * 1024) {
+      showErrorToast('Invoice file must be 20 MB or smaller.')
+      return
+    }
+    if (verifyForwardTo !== 'FINANCE_OFFICER' && verifyForwardTo !== 'ACCOUNTANT') {
+      showErrorToast('Please choose who to forward this work order to.')
+      return
+    }
+    const trimmedAmount = invoiceAmount.trim()
+    let parsedAmount: number | undefined
+    if (trimmedAmount) {
+      parsedAmount = Number(trimmedAmount)
+      if (!Number.isFinite(parsedAmount) || parsedAmount < 0) {
+        showErrorToast('Please enter a valid invoice amount.')
+        return
+      }
+    }
     verifyMaintenanceMutation.mutate({
       invoice_number: invoiceNumber.trim(),
       invoice_date: invoiceDate.trim(),
+      invoice_amount: parsedAmount,
       remarks: verifyRemarks.trim() || undefined,
+      forward_to: verifyForwardTo,
       invoice_file: invoiceFile,
     })
   }
@@ -1197,49 +1262,31 @@ export default function WorkOrderDetail() {
       <Card className="border border-[var(--fms-strokes)] bg-white">
         <CardContent className="space-y-4 pt-5">
           <h2 className="text-base font-semibold text-[var(--fms-text-header)]">
-            Problem Reports
+            Workshop details
           </h2>
           {isMainLoading ? (
-            <div className="space-y-3 rounded-xl border border-[var(--fms-strokes)] bg-[#fafafa] p-4">
-              <Skeleton className="h-4 w-36" />
-              <div className="grid gap-4 md:grid-cols-2">
-                <DetailReadOnlyFieldSkeleton label="Problem Category" />
-                <DetailReadOnlyFieldSkeleton label="Problem Description" />
-              </div>
+            <div className="grid gap-4 md:grid-cols-3">
+              <FieldReadOnly label="Workshop" loading />
+              <FieldReadOnly label="Email" loading />
+              <FieldReadOnly label="Contact number" loading />
             </div>
-          ) : workOrder && workOrder.problemReports.length === 0 ? (
+          ) : workOrder &&
+            (workOrder.workshopName ||
+              workOrder.workshopEmail ||
+              workOrder.workshopContactNumber) ? (
+            <div className="grid gap-4 md:grid-cols-3">
+              <FieldReadOnly label="Workshop" value={workOrder.workshopName || '—'} />
+              <FieldReadOnly label="Email" value={workOrder.workshopEmail || '—'} />
+              <FieldReadOnly
+                label="Contact number"
+                value={workOrder.workshopContactNumber || '—'}
+              />
+            </div>
+          ) : (
             <p className="text-sm text-[var(--fms-text-subheading)]">
-              No problem reports found.
+              No workshop details found.
             </p>
-          ) : workOrder ? (
-            <div className="space-y-3">
-              {workOrder.problemReports.map((report, index) => (
-                <div
-                  key={report.id}
-                  className="space-y-3 rounded-xl border border-[var(--fms-strokes)] bg-[#fafafa] p-4"
-                >
-                  <p className="text-sm font-semibold text-[var(--fms-text-header)]">
-                    Problem report {index + 1}
-                  </p>
-                  <div className="grid gap-4 md:grid-cols-2">
-                    <FieldReadOnly
-                      label="Problem Category"
-                      value={report.categoryName}
-                    />
-                    <FieldReadOnly
-                      label="Problem Description"
-                      value={report.description}
-                    />
-                  </div>
-                  <ProblemReportProofAttachments
-                    workOrderId={workOrderId}
-                    reportId={report.id}
-                    fallback={report.proofAttachments}
-                  />
-                </div>
-              ))}
-            </div>
-          ) : null}
+          )}
         </CardContent>
       </Card>
 
@@ -1256,7 +1303,6 @@ export default function WorkOrderDetail() {
             <ServicesPartsTable
               title="Services & Parts Required"
               items={lineItems}
-              total={total}
               editable={servicesTableEditable}
               servicePartOptions={servicePartOptions}
               onAdd={canMutateServiceRows ? addLineItem : undefined}
@@ -1265,6 +1311,12 @@ export default function WorkOrderDetail() {
               isRowLocked={(row) => isApprovedForService && !row.isNew}
               isServicePartLocked={() => restrictLineItemEdits}
               isQuantityLocked={() => restrictLineItemEdits}
+              isUnitPriceLocked={(row) =>
+                !(
+                  showMtoApproveRejectActions ||
+                  (canEditServicesParts && isApprovedForService && Boolean(row.isNew))
+                )
+              }
               isNotesLocked={() => restrictLineItemEdits}
               isDeleteHidden={() => showSpecificMtoServices || restrictLineItemEdits}
             />
@@ -1404,6 +1456,7 @@ export default function WorkOrderDetail() {
               disabled={markPaidMutation.isPending}
               onClick={() => {
                 setPaidRemarks('')
+                setPaymentInstructionNo('')
                 setPaidDialogOpen(true)
               }}
             >
@@ -1645,7 +1698,10 @@ export default function WorkOrderDetail() {
         onOpenChange={(open) => {
           if (!open && markPaidMutation.isPending) return
           setPaidDialogOpen(open)
-          if (!open) setPaidRemarks('')
+          if (!open) {
+            setPaidRemarks('')
+            setPaymentInstructionNo('')
+          }
         }}
       >
         <DialogContent className="max-w-md">
@@ -1655,6 +1711,18 @@ export default function WorkOrderDetail() {
               Record payment for this work order.
             </DialogDescription>
           </DialogHeader>
+          <div className="space-y-2">
+            <Label htmlFor="mark-paid-payment-instruction-no">
+              Payment Instruction Number <span className="text-[var(--fms-delete)]">*</span>
+            </Label>
+            <Input
+              id="mark-paid-payment-instruction-no"
+              value={paymentInstructionNo}
+              onChange={(event) => setPaymentInstructionNo(event.target.value)}
+              placeholder="Enter payment instruction number"
+              disabled={markPaidMutation.isPending}
+            />
+          </div>
           <div className="space-y-2">
             <Label htmlFor="mark-paid-remarks">Remarks</Label>
             <textarea
@@ -1674,6 +1742,7 @@ export default function WorkOrderDetail() {
               onClick={() => {
                 setPaidDialogOpen(false)
                 setPaidRemarks('')
+                setPaymentInstructionNo('')
               }}
             >
               Cancel
@@ -1682,7 +1751,13 @@ export default function WorkOrderDetail() {
               type="button"
               className="bg-[var(--fms-button)] text-white hover:bg-[var(--fms-button-hover)]"
               disabled={markPaidMutation.isPending}
-              onClick={() => markPaidMutation.mutate()}
+              onClick={() => {
+                if (!paymentInstructionNo.trim()) {
+                  showErrorToast('Payment instruction number is required.')
+                  return
+                }
+                markPaidMutation.mutate()
+              }}
             >
               {markPaidMutation.isPending ? 'Saving…' : 'Paid'}
             </Button>
@@ -1690,13 +1765,121 @@ export default function WorkOrderDetail() {
         </DialogContent>
       </Dialog>
 
-      <Dialog open={approveDialogOpen} onOpenChange={setApproveDialogOpen}>
-        <DialogContent>
+      <Dialog
+        open={approveDialogOpen}
+        onOpenChange={(open) => {
+          setApproveDialogOpen(open)
+          if (!open) {
+            setWorkshopId('')
+            setWorkshopName('')
+            setWorkshopOwnerEmail('')
+          }
+        }}
+      >
+        <DialogContent className={mtoApprovesWithWorkshop ? 'max-w-lg' : undefined}>
           <DialogHeader>
             <DialogTitle>
               {showEscalateAction ? 'Escalate Work Order' : 'Approve Work Order'}
             </DialogTitle>
           </DialogHeader>
+          {mtoApprovesWithWorkshop ? (
+            <div className="space-y-3">
+              <div className="space-y-2">
+                <Label>
+                  Workshop <span className="text-[var(--fms-delete)]">*</span>
+                </Label>
+                <SearchableAutocomplete
+                  value={workshopId}
+                  onChange={(value) => {
+                    setWorkshopId(value)
+                    if (value !== OTHER_WORKSHOP_VALUE) {
+                      setWorkshopName('')
+                      setWorkshopOwnerEmail('')
+                    }
+                  }}
+                  options={[
+                    ...(workshopsQuery.data ?? []).map((option) => ({
+                      value: option.value,
+                      label: option.label,
+                      description: [option.email, option.contactNumber]
+                        .filter(Boolean)
+                        .join(' · '),
+                      searchText: [option.label, option.email, option.contactNumber]
+                        .filter(Boolean)
+                        .join(' '),
+                    })),
+                    {
+                      value: OTHER_WORKSHOP_VALUE,
+                      label: 'Other workshop',
+                      searchText: 'other workshop',
+                    },
+                  ]}
+                  loading={workshopsQuery.isLoading}
+                  disabled={workshopsQuery.isLoading}
+                  placeholder={
+                    workshopsQuery.isLoading
+                      ? 'Loading workshops…'
+                      : workshopsQuery.isError
+                        ? 'Could not load workshops'
+                        : 'Select workshop'
+                  }
+                  searchPlaceholder="Search workshop…"
+                  emptyMessage="No workshops found."
+                />
+              </div>
+              {workshopId && workshopId !== OTHER_WORKSHOP_VALUE ? (
+                <div className="grid gap-4 md:grid-cols-2">
+                  <div className="space-y-2">
+                    <Label>Email</Label>
+                    <Input
+                      readOnly
+                      value={
+                        workshopsQuery.data?.find((option) => option.value === workshopId)
+                          ?.email || '—'
+                      }
+                      className="bg-[#f8f8f9] text-[var(--fms-text-header)]"
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label>Contact number</Label>
+                    <Input
+                      readOnly
+                      value={
+                        workshopsQuery.data?.find((option) => option.value === workshopId)
+                          ?.contactNumber || '—'
+                      }
+                      className="bg-[#f8f8f9] text-[var(--fms-text-header)]"
+                    />
+                  </div>
+                </div>
+              ) : null}
+              {workshopId === OTHER_WORKSHOP_VALUE ? (
+                <div className="grid gap-4 md:grid-cols-2">
+                  <div className="space-y-2">
+                    <Label>
+                      Workshop name <span className="text-[var(--fms-delete)]">*</span>
+                    </Label>
+                    <Input
+                      value={workshopName}
+                      onChange={(event) => setWorkshopName(event.target.value)}
+                      placeholder="Enter workshop name"
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label>
+                      Workshop owner email <span className="text-[var(--fms-delete)]">*</span>
+                    </Label>
+                    <Input
+                      type="email"
+                      value={workshopOwnerEmail}
+                      onChange={(event) => setWorkshopOwnerEmail(event.target.value)}
+                      placeholder="Enter workshop owner email"
+                    />
+                  </div>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
           <div className="space-y-2">
             <Label htmlFor="work-order-remarks">Remarks</Label>
             <textarea
@@ -1828,6 +2011,19 @@ export default function WorkOrderDetail() {
               </p>
             </div>
             <div className="space-y-2">
+              <Label htmlFor="verify-invoice-amount">Invoice Amount</Label>
+              <Input
+                id="verify-invoice-amount"
+                type="number"
+                min={0}
+                step="0.01"
+                value={invoiceAmount}
+                onChange={(event) => setInvoiceAmount(event.target.value)}
+                placeholder="Enter invoice amount"
+                disabled={verifyMaintenanceMutation.isPending}
+              />
+            </div>
+            <div className="space-y-2">
               <Label htmlFor="verify-remarks">Remarks</Label>
               <textarea
                 id="verify-remarks"
@@ -1839,17 +2035,54 @@ export default function WorkOrderDetail() {
               />
             </div>
             <div className="space-y-2">
-              <Label htmlFor="verify-invoice-file">Invoice File</Label>
+              <Label>
+                Forward to <span className="text-[var(--fms-delete)]">*</span>
+              </Label>
+              <div className="space-y-2">
+                <label className="flex cursor-pointer items-center gap-2 text-sm text-[var(--fms-text-header)]">
+                  <input
+                    type="radio"
+                    name="verify-forward-to"
+                    value="FINANCE_OFFICER"
+                    className="h-4 w-4 accent-[var(--fms-button)]"
+                    checked={verifyForwardTo === 'FINANCE_OFFICER'}
+                    disabled={verifyMaintenanceMutation.isPending}
+                    onChange={() => setVerifyForwardTo('FINANCE_OFFICER')}
+                  />
+                  Forward to Finance Officer
+                </label>
+                <label className="flex cursor-pointer items-center gap-2 text-sm text-[var(--fms-text-header)]">
+                  <input
+                    type="radio"
+                    name="verify-forward-to"
+                    value="ACCOUNTANT"
+                    className="h-4 w-4 accent-[var(--fms-button)]"
+                    checked={verifyForwardTo === 'ACCOUNTANT'}
+                    disabled={verifyMaintenanceMutation.isPending}
+                    onChange={() => setVerifyForwardTo('ACCOUNTANT')}
+                  />
+                  Forward to Accountant
+                </label>
+              </div>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="verify-invoice-file">
+                Invoice File <span className="text-[var(--fms-delete)]">*</span>
+              </Label>
               <Input
                 id="verify-invoice-file"
                 ref={invoiceFileInputRef}
                 type="file"
-                accept=".jpg,.jpeg,.png,.pdf"
+                accept=".jpg,.jpeg,.png,.gif,.webp,.pdf"
                 disabled={verifyMaintenanceMutation.isPending}
                 onChange={(event) => setInvoiceFile(event.target.files?.[0] ?? null)}
               />
               {invoiceFile ? (
                 <p className="text-xs text-[var(--fms-text-subheading)]">{invoiceFile.name}</p>
+              ) : workOrder?.serviceRecord?.invoiceUrl?.trim() ? (
+                <p className="text-xs text-[var(--fms-text-subheading)]">
+                  An invoice file is already attached. Choose a new file to replace it.
+                </p>
               ) : null}
             </div>
           </div>
